@@ -1,0 +1,29 @@
+{
+  "simbolo": "XAUUSD",
+  "creato_utc": "2026-12-09T21:40:53+00:00",
+  "fonte_dati": "Twelve Data (M15, UTC)",
+  "periodo": "2023-12-10 - 2026-12-09",
+  "fuori_campione": {
+    "operazioni": 758,
+    "win_rate_%": 35.1,
+    "profit_factor": 1.0,
+    "expectancy_R": 0.002,
+    "totale_R": 1.8,
+    "max_drawdown_R": 68.7,
+    "sharpe": 0.03
+  },
+  "fuori_campione_con_ml": {
+    "operazioni": 90,
+    "win_rate_%": 33.3,
+    "profit_factor": 0.94,
+    "expectancy_R": -0.035,
+    "totale_R": -3.1,
+    "max_drawdown_R": 17.0,
+    "sharpe": -0.21
+  },
+  "criteri_superati": false,
+  "attivo": false,
+  "signal_threshold": 25,
+  "trigger_weight": 3.0,
+  "ml": null
+}

@@ -1,0 +1,296 @@
+"""Motore decisionale (sezione 7) e risk manager (sezione 8).
+
+analyze() produce per ogni simbolo un report con punteggi e motivi, e un segnale solo se
+tutte le condizioni della sezione 7.2 sono rispettate. "Nessuna operazione" e' un risultato valido.
+"""
+import logging
+import math
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+import data_mt5 as mt
+import macro
+import ml
+import news_ai
+import storage
+import technical as ta
+
+log = logging.getLogger(__name__)
+HTF = ("D1", "H4", "H1")
+
+
+# ---------------------------------------------------------------- funzioni pure (testate)
+def combine(scores, weights):
+    """Media pesata dei moduli disponibili (quelli con punteggio None restano fuori)."""
+    avail = {k: v for k, v in scores.items() if v is not None}
+    w = sum(weights[k] for k in avail)
+    return sum(weights[k] * v for k, v in avail.items()) / w if w else 0.0
+
+
+def plan_levels(direction, bid, ask, atr_v, swing_ref, r):
+    """Entrata, SL e TP. BUY entra all'ask, SELL al bid. SL oltre lo swing + margine,
+    almeno sl_atr_min x ATR. None se lo SL strutturale e' piu' largo di sl_atr_max x ATR."""
+    buy = direction == "BUY"
+    entry = ask if buy else bid
+    raw = (entry - swing_ref if buy else swing_ref - entry) + r["sl_buffer_atr"] * atr_v
+    dist = max(raw, r["sl_atr_min"] * atr_v)
+    if dist > r["sl_atr_max"] * atr_v:
+        return None
+    sign = 1 if buy else -1
+    return {"entry": entry, "stop_loss": entry - sign * dist,
+            "take_profits": [entry + sign * k * dist for k in r["tp_rr"]], "sl_distance": dist}
+
+
+def validate(direction, entry, sl, tps, min_rr, min_stop, spread):
+    """Controlli obbligatori prima dell'invio (Appendice C). Restituisce l'errore o None."""
+    if direction == "BUY" and not (sl < entry < min(tps)):
+        return "prezzi incoerenti: serve SL < entrata < TP"
+    if direction == "SELL" and not (max(tps) < entry < sl):
+        return "prezzi incoerenti: serve TP < entrata < SL"
+    risk = abs(entry - sl)
+    if abs(tps[0] - entry) / risk < min_rr - 1e-9:
+        return f"rischio/rendimento sotto 1:{min_rr}"
+    if risk < max(min_stop, 2 * spread):
+        return "SL troppo vicino (minimo broker o spread)"
+    return None
+
+
+def lot_size(risk_money, sl_dist, tick_size, tick_value, vol_min, vol_step, vol_max):
+    """lotti = rischio / perdita per lotto, arrotondato PER DIFETTO al passo del broker.
+    Con tick_value/tick_size funziona anche se il conto non e' in dollari. 0 = rischio troppo piccolo."""
+    loss_per_lot = sl_dist / tick_size * tick_value
+    lots = math.floor(risk_money / loss_per_lot / vol_step + 1e-9) * vol_step
+    lots = min(lots, vol_max)
+    return round(lots, 8) if lots >= vol_min else 0.0
+
+
+def evaluate_path(sig, bars, rr):
+    """Segue il segnale sulle candele M1 (prezzi bid) dall'apertura. Gestione: a TP1 si chiude
+    meta' posizione e lo SL va a break-even; poi TP2 o break-even. Se in una candela sono toccati
+    sia SL sia TP si assume lo SL (prudenza). Restituisce (stato, risultato_in_R, candele_usate)."""
+    buy = sig["direction"] == "BUY"
+    e, sl, tp1, tp2 = sig["entry"], sig["stop_loss"], sig["tp1"], sig["tp2"]
+    state = "active"
+    for k, b in enumerate(bars.itertuples(), 1):
+        spread = getattr(b, "spread_price", 0.0)
+        hi, lo = (b.high, b.low) if buy else (b.high + spread, b.low + spread)  # SELL chiude all'ask
+        hit = (lambda p: lo <= p) if buy else (lambda p: hi >= p)          # prezzo contro
+        reach = (lambda p: hi >= p) if buy else (lambda p: lo <= p)        # prezzo a favore
+        if state == "active":
+            if hit(sl):
+                return "stopped", -1.0, k
+            if reach(tp1):
+                state = "tp1_hit"
+                if reach(tp2):
+                    return "tp2_hit", 0.5 * rr[0] + 0.5 * rr[1], k
+                continue
+        if state == "tp1_hit":
+            if hit(e):
+                return "stopped", 0.5 * rr[0], k
+            if reach(tp2):
+                return "tp2_hit", 0.5 * rr[0] + 0.5 * rr[1], k
+    return state, (0.5 * rr[0] if state == "tp1_hit" else None), len(bars)
+
+
+def entry_gate(total, trigger, has_trigger, h4, reversal, cfg):
+    """Condizioni tecniche della sezione 7.2. Restituisce (direzione, None) oppure (None, motivo)."""
+    if abs(total) < cfg["signal_threshold"]:
+        return None, f"punteggio {total:+.0f} sotto la soglia {cfg['signal_threshold']}"
+    direction = "BUY" if total > 0 else "SELL"
+    dsign = 1 if total > 0 else -1
+    if np.sign(trigger) != dsign or not has_trigger:  # serve un BOS/CHOCH o uno sweep, non solo FVG
+        return None, "nessun trigger di entrata nella direzione del punteggio"
+    if h4 * dsign < -cfg["strong_htf_conflict"] and reversal != dsign:
+        return None, "H4 fortemente contrario e nessuna inversione confermata (CHOCH dopo sweep)"
+    return direction, None
+
+
+def build_trade(direction, bid, ask, atr_v, trig_st, r, point, digits):
+    """Entrata, SL e TP arrotondati ai decimali del broker. (trade, None) oppure (None, motivo)."""
+    buy = direction == "BUY"
+    px = ask if buy else bid
+    # SL oltre l'ultimo swing dal lato giusto: minimo sotto il prezzo (BUY), massimo sopra (SELL)
+    swings = [p for _, p in (trig_st["swing_lows"] if buy else trig_st["swing_highs"])
+              if (p < px if buy else p > px)]
+    if not swings:
+        return None, "nessuno swing per posizionare lo SL"
+    plan = plan_levels(direction, bid, ask, atr_v, swings[-1], r)
+    if plan is None:
+        return None, "SL strutturale troppo largo rispetto alla volatilita'"
+    entry, sl = round(plan["entry"], digits), round(plan["stop_loss"], digits)
+    # TP dallo SL gia' arrotondato, arrotondati lontano dall'entrata: il R:R non scende sotto il minimo
+    risk_ticks = round(abs(entry - sl) / point)
+    sign = 1 if buy else -1
+    tps = [round(entry + sign * math.ceil(k * risk_ticks) * point, digits) for k in r["tp_rr"]]
+    return {"entry": entry, "stop_loss": sl, "take_profits": tps, "ref": swings[-1]}, None
+
+
+# ---------------------------------------------------------------- dati e analisi
+def _find_symbol(base):
+    info = mt.mt5.symbol_info(base)
+    if info:
+        return base
+    found = mt.mt5.symbols_get(f"*{base}*") or []
+    return found[0].name if found else None
+
+
+def dxy_series(offset):
+    """DXY giornaliero calcolato con la formula ICE dalle 6 coppie del broker (None se ne manca una)."""
+    def build():
+        closes = {}
+        for pair in macro.DXY_W:
+            name = _find_symbol(pair)
+            if not name:
+                log.info("DXY: coppia %s non disponibile sul broker", pair)
+                return None
+            mt.symbol_info(name)
+            d = mt.candles(name, "D1", 120, offset)
+            closes[pair] = d.set_index(d.time.dt.date).close
+        return macro.dxy_from_pairs(pd.DataFrame(closes).dropna())
+    return macro.cached("dxy", 900, build)
+
+
+def symbol_cfg(cfg, symbol, folder="parametri"):
+    """Parametri tarati sul simbolo dal backtest (parametri/<SIMBOLO>.json), solo se hanno superato
+    i criteri fuori campione. Ritorna (cfg da usare, modello ML o None)."""
+    p = ml.load(Path(folder) / f"{symbol.upper()}.json")
+    if not p or p.get("attivo") is not True:  # solo un vero booleano attiva i parametri
+        return cfg, None
+    c = {**cfg, "signal_threshold": p["signal_threshold"], "weights": {**cfg["weights"], "trigger": p["trigger_weight"]}}
+    return c, p.get("ml")
+
+
+def technical_total(structure, trigger, cfg):
+    """Il punteggio che il backtest conosce (solo struttura + trigger): il modello ML e' allenato su questo."""
+    w = cfg["weights"]
+    return (w["structure"] * structure + w["trigger"] * trigger) / (w["structure"] + w["trigger"])
+
+
+def analyze(symbol, cfg, db, now=None):
+    now = now or datetime.now(timezone.utc)
+    cfg, model = symbol_cfg(cfg, symbol)
+    tcfg, r = cfg["technical"], cfg["risk"]
+    info = mt.symbol_info(symbol)
+    off = mt.server_offset(cfg["broker_utc_offset_hours"], symbol)
+    frames = {tf: mt.candles(symbol, tf, tcfg["bars"], off) for tf in (*HTF, tcfg["trigger_tf"])}
+    tick = mt.tick(symbol)
+    rep = {"symbol": symbol, "time": now, "bid": tick.bid, "ask": tick.ask, "reasons": {}, "signal": None, "soglia": cfg["signal_threshold"]}
+
+    # struttura multi-timeframe
+    tf_scores = {}
+    for tf in HTF:
+        s, why, _ = ta.tf_score(frames[tf], tcfg)
+        tf_scores[tf] = s
+        rep["reasons"][tf] = why
+    w = tcfg["structure_tf_weights"]
+    structure = sum(w[tf] * tf_scores[tf] for tf in HTF) / sum(w.values())
+
+    levels = ta.key_levels(frames["H1"])
+    trig_df = frames[tcfg["trigger_tf"]]
+    trigger, trig_why, reversal, trig_st = ta.trigger_score(trig_df, levels, tcfg)
+    rep["reasons"]["trigger"] = trig_why or ["nessun trigger recente"]
+    atr_v = float(ta.atr(trig_df, tcfg["atr"]).iloc[-1])
+
+    # macro, dollaro, COT, notizie (positivo = rialzista per il simbolo)
+    sign = macro.usd_sign(symbol)
+    m, m_why = macro.macro_score() if sign else (None, [])
+    dxy = dxy_series(off) if sign else None
+    gold_d1 = frames["D1"].set_index(frames["D1"].time.dt.date).close if macro.is_gold(symbol) else None
+    d, d_why = macro.dollar_yields_score(dxy, gold_d1) if sign else (None, [])
+    c, c_why = macro.cot_score(symbol)
+    n, n_why = news_ai.news_score(db, symbol, cfg["news"]["lookback_hours"])
+    scores = {"macro": None if m is None else m * sign, "dollar_yields": None if d is None else d * sign,
+              "cot": c, "news": n, "structure": structure, "trigger": trigger}
+    rep["reasons"].update(macro=m_why, dollar_yields=d_why, cot=c_why, news=n_why)
+    total = combine(scores, cfg["weights"])
+    rep.update(scores={k: None if v is None else round(v) for k, v in scores.items()},
+               tf_scores={k: round(v) for k, v in tf_scores.items()}, total=round(total, 1), levels=levels,
+               atr=atr_v, events=macro.upcoming_events(symbol, now))
+    rep["bias"] = "rialzista" if total > 10 else "ribassista" if total < -10 else "neutro"
+
+    def no(reason):
+        rep["no_signal"] = reason
+        return rep
+
+    # condizioni della sezione 7.2
+    direction, why_not = entry_gate(total, trigger, bool(trig_why), tf_scores["H4"], reversal, cfg)
+    if not direction:
+        return no(why_not)
+    dsign = 1 if direction == "BUY" else -1
+    ev = macro.calendar_block(symbol, now, cfg["calendar"]["block_minutes_before"], cfg["calendar"]["block_minutes_after"])
+    if ev:
+        return no(f"evento ad alto impatto: {ev}")
+    spread = tick.ask - tick.bid
+    if spread > r["max_spread_atr"] * atr_v:
+        return no(f"spread {spread:.2f} troppo alto rispetto all'ATR {atr_v:.2f}")
+    day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if storage.realized_r_since(db, day.isoformat()) <= -r["max_daily_loss_r"]:
+        return no("limite di perdita giornaliero raggiunto")
+    if storage.realized_r_since(db, (day - timedelta(days=day.weekday())).isoformat()) <= -r["max_weekly_loss_r"]:
+        return no("limite di perdita settimanale raggiunto")
+    today = storage.signals_since(db, day.isoformat())
+    if len(today) >= r["max_signals_per_day"]:
+        return no("numero massimo di segnali giornalieri raggiunto")
+    gap = (now - timedelta(minutes=r["min_minutes_between_same_direction"])).isoformat()
+    if any(s["symbol"] == symbol and s["direction"] == direction and
+           (s["status"] in ("active", "tp1_hit") or s["created_utc"] >= gap) for s in storage.signals_since(db, "")):
+        return no("segnale gia' aperto o troppo vicino nella stessa direzione")
+
+    # entrata, SL, TP
+    digits = info.digits
+    trade, why_not = build_trade(direction, tick.bid, tick.ask, atr_v, trig_st, r, info.point, digits)
+    if not trade:
+        return no(why_not)
+    entry, sl, tps, ref = trade["entry"], trade["stop_loss"], trade["take_profits"], trade["ref"]
+    err = validate(direction, entry, sl, tps, r["min_rr"], info.trade_stops_level * info.point, spread)
+    if err:
+        return no(err)
+    prob = None
+    if model:  # stesse caratteristiche usate in allenamento (backtest.simulate)
+        hour = now.hour  # ora di chiusura dell'ultima M15, come nel backtest
+        prob = ml.predict(model, ml.features(technical_total(structure, trigger, cfg), structure, trigger,
+                                             tf_scores["H4"], reversal, atr_v, entry, abs(entry - sl), hour, dsign))
+        if prob < cfg["backtest"]["ml"]["min_prob"]:
+            return no(f"filtro ML: probabilita' stimata di guadagno {prob:.0%}")
+    eq = mt.equity()
+    lots = lot_size(eq * r["risk_pct"] / 100, abs(entry - sl), info.trade_tick_size, info.trade_tick_value,
+                    info.volume_min, info.volume_step, info.volume_max) if eq else None
+    why = [*rep["reasons"]["trigger"], *rep["reasons"]["H4"][:1]]
+    why += [x for k in ("macro", "dollar_yields", "news", "cot") for x in rep["reasons"][k][:1]
+            if scores[k] is not None and np.sign(scores[k]) == dsign]
+    rep["signal"] = {
+        "id": f"{now:%Y-%m-%dT%H:%M:%SZ}-{symbol}-{direction}",
+        "created_at_utc": now.isoformat(timespec="seconds"), "symbol": symbol, "direction": direction,
+        "order_type": "market", "entry": entry, "stop_loss": sl, "take_profits": tps,
+        "risk_reward": r["tp_rr"],
+        "confidence": round(prob if prob is not None else min(0.95, 0.5 + abs(total) / 200), 2),
+        "ml_probability": None if prob is None else round(prob, 3),
+        "valid_until_utc": (now + timedelta(hours=r["signal_valid_hours"])).isoformat(timespec="seconds"),
+        "invalidation": {"timeframe": tcfg["trigger_tf"], "condition": "close_below" if dsign > 0 else "close_above",
+                         "price": round(ref, digits)},
+        "scores": rep["scores"], "reasons": why, "lots": lots, "status": "active", "digits": digits,
+    }
+    return rep
+
+
+def track(db, cfg, notify):
+    """Aggiorna i segnali aperti con le candele M1 (sezione 11.2: TP raggiunto, SL colpito)."""
+    for s in storage.open_signals(db):
+        try:
+            off = mt.server_offset(cfg["broker_utc_offset_hours"], s["symbol"])
+            bars = mt.candles_since(s["symbol"], "M1", datetime.fromisoformat(s["created_utc"]), off)
+            point = mt.symbol_info(s["symbol"]).point
+        except Exception as e:
+            log.warning("Tracking %s non riuscito: %s", s["id"], e)
+            continue
+        if "spread" in bars:
+            bars["spread_price"] = bars.spread * point
+        status, res, _ = evaluate_path(dict(s), bars, cfg["risk"]["tp_rr"])
+        if status != s["status"]:
+            final = status in ("stopped", "tp2_hit")
+            storage.set_status(db, s["id"], status, result_r=res if final else None, final=final)
+            label = {"tp1_hit": "TP1 raggiunto (SL a break-even)", "tp2_hit": "TP2 raggiunto", "stopped": "chiuso dallo SL"}
+            notify(f"{s['symbol']} {s['direction']}: {label[status]}" + (f" — risultato {res:+.1f}R" if final else ""))

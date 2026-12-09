@@ -1,0 +1,29 @@
+{
+  "simbolo": "EURUSD",
+  "creato_utc": "2026-12-09T21:02:25+00:00",
+  "fonte_dati": "Twelve Data (M15, UTC)",
+  "periodo": "2023-12-10 - 2026-12-09",
+  "fuori_campione": {
+    "operazioni": 756,
+    "win_rate_%": 30.3,
+    "profit_factor": 0.73,
+    "expectancy_R": -0.187,
+    "totale_R": -141.7,
+    "max_drawdown_R": 148.8,
+    "sharpe": -2.96
+  },
+  "fuori_campione_con_ml": {
+    "operazioni": 27,
+    "win_rate_%": 37.0,
+    "profit_factor": 1.11,
+    "expectancy_R": 0.049,
+    "totale_R": 1.3,
+    "max_drawdown_R": 7.1,
+    "sharpe": 0.24
+  },
+  "criteri_superati": false,
+  "attivo": false,
+  "signal_threshold": 45,
+  "trigger_weight": 0.75,
+  "ml": null
+}

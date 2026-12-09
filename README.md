@@ -1,0 +1,154 @@
+# Aurum: analisi oro (XAUUSD) e Forex
+
+## Interfaccia grafica
+
+Doppio clic su **Avvia Aurum.bat** (oppure `python gui.py`): si apre il browser su
+http://127.0.0.1:8765. Aurum gira solo su questo computer: il server ascolta su 127.0.0.1 e non è
+raggiungibile da altri PC. Nella finestra nera resta acceso il ciclo di analisi (lo stesso di
+`python main.py`): chiuderla ferma Aurum.
+
+Cosa mostra: punteggio e previsione per ogni simbolo, segnale attivo con entrata, stop, TP e lotti,
+grafico TradingView, risultati dei segnali chiusi in R, storico dei segnali, verifica sullo storico.
+Pulsanti: aggiorna ora, pausa/ripresa dei segnali, report del mese (si stampa o salva in PDF dal browser).
+
+### Collegare MetaTrader 5
+
+1. Installa MetaTrader 5 dal sito del tuo broker su questo stesso PC e accedi al conto (prima un demo).
+2. Lascia il terminale aperto e collegato: Aurum legge solo prezzi e conto, non serve abilitare il
+   trading algoritmico.
+3. Nel `.env` metti `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER` (gli stessi del login in MT5).
+4. Controlla che i nomi dei simboli del broker coincidano con `symbols` in `config.yaml`
+   (alcuni broker usano `XAUUSD.r` o `GOLD`: in quel caso scrivi il nome del broker).
+5. Avvia Aurum: in alto il pallino diventa verde con "MetaTrader 5 collegato".
+
+### TradingView
+
+TradingView non offre un'API per collegare programmi esterni in locale. Aurum mostra il grafico
+ufficiale di TradingView dentro la pagina (serve internet) e calcola gli indicatori in Python sugli
+stessi prezzi del broker. Gli alert via webhook di TradingView non sono usati: richiedono un piano a
+pagamento e un indirizzo pubblico su internet, contro la scelta di far girare tutto in locale.
+
+
+Prima versione del sistema descritto nella *Specifica tecnica v1.1*. Analizza oro e coppie Forex
+con MetaTrader 5, combina analisi tecnica, macro, COT e notizie lette da Claude, e invia **un solo
+segnale** (il migliore) su Telegram quando tutte le condizioni sono rispettate. Non apre ordini da solo.
+
+> Nessun sistema garantisce profitti. I segnali sono uno strumento di supporto, non consulenza
+> finanziaria. Va provato su un conto **demo** prima di qualsiasi uso reale.
+
+## Cosa fa a ogni ciclo (ogni 5 minuti)
+
+1. Scarica da MT5 le candele chiuse D1, H4, H1, M15 di ogni simbolo (orari convertiti in UTC).
+2. Calcola un punteggio da −100 a +100 per ogni modulo:
+   - **structure**: struttura di mercato su D1/H4/H1 (swing, HH/HL, BOS/CHOCH), EMA, MACD, RSI
+   - **trigger**: su M15 BOS/CHOCH recenti, liquidity sweep di PDH/PDL/PWH/PWL/Asian High-Low, FVG
+   - **macro** (FRED): Treasury 2 anni, bilancio Fed (QE/QT)
+   - **dollar_yields**: DXY calcolato dalle 6 coppie del broker + tasso reale 10 anni (FRED)
+   - **cot** (solo oro): Managed Money dalla CFTC
+   - **news**: titoli Finnhub classificati da Claude (rialzista/ribassista, importanza, durata)
+3. Media pesata (pesi in `config.yaml`) → previsione rialzista / ribassista / neutra.
+4. Filtri: soglia, trigger nella stessa direzione, H4 non fortemente contrario, nessun evento
+   ad alto impatto (calendario Forex Factory), spread, limiti di perdita giornaliera/settimanale,
+   niente duplicati.
+5. Entrata, SL (oltre l'ultimo swing, tra 1 e 4 ATR), TP1 1:2 e TP2 1:4, lotti per l'1% di rischio
+   letti dai dati del simbolo MT5. Controllo obbligatorio BUY: SL < entrata < TP, SELL: TP < entrata < SL.
+6. Segue i segnali aperti sulle candele M1: TP1 (metà chiusa, SL a break-even), TP2 o SL, con
+   risultato in R salvato nel database `trading.db`.
+
+Un modulo senza dati (chiave mancante) esce dalla media e il report lo dice.
+
+## Installazione (Windows)
+
+1. Installa **MetaTrader 5** dal sito del tuo broker, apri il terminale e fai login al conto
+   (meglio un conto demo). Il terminale deve restare aperto: il programma legge i prezzi da lì
+   (non serve abilitare il trading algoritmico, perché non apre ordini).
+2. Nel Market Watch rendi visibili i simboli di `config.yaml` e controlla il nome esatto dell'oro
+   (`XAUUSD`, `GOLD`, `XAUUSD.m`…): correggilo in `config.yaml`.
+3. Installa le librerie:
+   ```powershell
+   pip install -r requirements.txt
+   ```
+4. Copia `.env.example` in `.env` e metti le chiavi (tutte gratuite tranne Claude, che costa
+   pochi centesimi per ciclo di notizie). Per Claude puoi anche usare `ant auth login` invece della chiave.
+
+## Avvio
+
+Prova senza inviare né salvare nulla (stampa il report di ogni simbolo):
+```powershell
+python main.py --dry
+```
+Ciclo continuo con Telegram:
+```powershell
+python main.py
+```
+Con il briefing di Claude a video: `python main.py --dry --briefing`.
+
+Comandi del bot: `/stato`, `/ultimo`, `/analisi XAUUSD`, `/pausa`, `/riprendi`. Kill-switch: crea un file `PAUSA`
+nella cartella. Log in `sistema.log`.
+
+Test:
+```powershell
+python -m pytest
+```
+
+## Backtest e walk-forward
+
+Prima di fidarti dei segnali, prova la strategia sullo storico del tuo broker (MT5 aperto):
+```powershell
+python backtest.py --symbol XAUUSD --years 3
+```
+Senza MT5, con storico reale scaricato da Twelve Data (chiave gratuita `TWELVEDATA_API_KEY` nel `.env`;
+lo storico resta in `dati/<simbolo>_M15.csv`):
+```powershell
+python backtest.py --symbol XAUUSD --online --years 3
+```
+Con lo storico online lo spread è fisso (valore tipico in `data_online.py`), con MT5 è quello reale.
+
+La prima volta calcola i punteggi candela per candela (circa 2 minuti per anno di storico), poi li
+tiene in `backtest_cache_<simbolo>.pkl` e le prove successive durano secondi. Se MT5 non dà abbastanza
+storico, in *Strumenti → Opzioni → Grafici* alza "Max barre nel grafico".
+
+Stampa due risultati:
+1. **Parametri di `config.yaml` su tutto il periodo**: solo indicativo.
+2. **Walk-forward**: sceglie soglia e peso del trigger su 6 mesi e li prova sui 2 mesi successivi, poi
+   scorre avanti. Conta solo questo: sono operazioni su dati mai visti in taratura.
+   Stampa anche lo stesso walk-forward **con il filtro di machine learning** (`ml.py`, regressione
+   logistica allenata solo sulle operazioni precedenti al periodo di prova).
+
+Alla fine scrive `parametri/<simbolo>.json`: soglia e peso del trigger tarati sugli ultimi 6 mesi e,
+solo se ha migliorato il risultato fuori campione, il modello ML. Il sistema live li usa **solo se i
+criteri di successo sono superati** (`"attivo": true`); altrimenti resta sui valori di `config.yaml`.
+Ripeti la taratura una volta al mese per ogni simbolo.
+
+Statistiche: operazioni, win rate, profit factor, expectancy e drawdown in R (1R = la perdita di uno
+stop pieno), Sharpe. Tutte le operazioni finiscono in `backtest_<simbolo>.csv`. I criteri minimi per
+passare al demo sono in `config.yaml → backtest.success` (Appendice B: decidili tu).
+
+Il backtest usa le stesse funzioni del sistema live, solo con i dati disponibili in ogni istante,
+con spread del broker, slippage, commissioni e uscita dopo 24 ore. Misura **solo la parte tecnica**:
+macro, notizie, COT e calendario non hanno uno storico "come era allora" facile da ricostruire.
+Le candele H1/H4/D1 sono ricostruite dalle M15 e lo SL/TP è controllato su candele M15 (se in una
+candela si toccano entrambi, conta lo SL).
+
+## TradingView
+
+TradingView non ha un'API pubblica per leggere indicatori (lo dice anche la specifica, sezione 3):
+gli indicatori (RSI, MACD, EMA, ATR, Bollinger, VWAP, pivot) sono calcolati in Python sugli stessi
+prezzi del broker, con le formule standard di TradingView. Usa TradingView per guardare il grafico
+e confrontare i livelli che il report stampa.
+
+## Intelligenza artificiale (Claude via API)
+
+- `news_ai.py`: classifica i titoli Finnhub (impatto su oro e dollaro) e alimenta il modulo Notizie.
+- `ai_brief.py`: commenta ogni segnale inviato, prepara il briefing giornaliero (dopo
+  `ai.briefing_hour_utc`) e risponde a `/analisi`. Non cambia mai i segnali; se l'API non risponde il
+  sistema continua senza commento.
+
+Documentazione per il cliente: https://claude.ai/artifact/KkhRE84u7qDKjmQtgAs7W3
+
+## Non ancora fatto (fasi successive della specifica)
+
+- Backtest dei moduli macro/notizie/COT (manca lo storico "come era allora")
+- Dashboard web, PostgreSQL (ora SQLite), Volume Profile / CVD, Order/Breaker/Mitigation Block,
+  surprise dei dati macro rispetto alle previsioni, altre banche centrali
+- Esecuzione automatica degli ordini (volutamente esclusa: decisione di Appendice B)

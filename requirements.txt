@@ -1,0 +1,9 @@
+MetaTrader5
+pandas
+numpy
+requests
+pyyaml
+python-dotenv
+anthropic
+tzdata
+pytest

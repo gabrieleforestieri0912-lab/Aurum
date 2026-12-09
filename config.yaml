@@ -1,0 +1,80 @@
+# Configurazione del sistema. Tutti i numeri sono parametri: si cambiano qui, non nel codice.
+# Le chiavi API stanno nel file .env (vedi .env.example), mai qui.
+
+# Simboli da analizzare: il nome esatto come appare in MetaTrader 5 (a volte "GOLD" o "XAUUSD.m").
+symbols: [XAUUSD, EURUSD, GBPUSD, USDJPY]
+
+loop_minutes: 5            # ogni quanti minuti rifare l'analisi
+broker_utc_offset_hours: auto   # fuso del server MT5 rispetto a UTC; "auto" lo stima dall'ultimo tick
+
+# Pesi dei moduli (sezione 7.1). Il punteggio finale e' la media pesata, da -100 a +100.
+weights:
+  macro: 1.0
+  dollar_yields: 1.5
+  cot: 0.5
+  news: 1.0
+  structure: 2.0
+  trigger: 1.5
+
+signal_threshold: 35       # |punteggio| minimo per generare un segnale
+strong_htf_conflict: 50    # se H4 va contro con |punteggio| oltre questo valore, niente segnale
+
+technical:
+  swing_n: 2               # candele a sinistra e a destra per confermare uno swing
+  rsi: 14
+  macd: [12, 26, 9]
+  ema: [20, 50, 100, 200]
+  atr: 14
+  bollinger: [20, 2]
+  sweep_k: 3               # candele entro cui la chiusura deve rientrare per un liquidity sweep
+  trigger_lookback: 6      # su quante candele recenti cercare il trigger
+  bars: 400                # candele da scaricare per ogni timeframe
+  structure_tf_weights: {D1: 1.0, H4: 2.0, H1: 1.0}
+  trigger_tf: M15
+
+risk:
+  min_rr: 2.0              # rischio/rendimento minimo
+  tp_rr: [2.0, 4.0]        # TP1 e TP2 in multipli del rischio
+  sl_atr_min: 1.0          # SL almeno a 1 x ATR (M15) dall'entrata
+  sl_atr_max: 4.0          # e al massimo a 4 x ATR
+  sl_buffer_atr: 0.2       # margine oltre lo swing
+  max_spread_atr: 0.25     # spread massimo come frazione dell'ATR M15
+  risk_pct: 1.0            # % del capitale rischiata per operazione (solo per calcolare i lotti)
+  signal_valid_hours: 4    # scadenza del segnale
+  max_daily_loss_r: 3.0    # stop segnali dopo -3R nella giornata (UTC)
+  max_weekly_loss_r: 6.0
+  max_signals_per_day: 3
+  min_minutes_between_same_direction: 120
+
+calendar:
+  block_minutes_before: 30 # niente segnali 30 minuti prima di un evento ad alto impatto
+  block_minutes_after: 30
+
+news:
+  model: claude-opus-5-5
+  max_headlines_per_run: 20
+  lookback_hours: 24       # notizie considerate nel punteggio
+
+ai:                        # commento di Claude su segnali e mercato (ai_brief.py); non decide i segnali
+  enabled: true
+  model: claude-opus-5-5
+  briefing_hour_utc: 6     # briefing giornaliero su Telegram dopo quest'ora (06:00 UTC = 07:00 Italia d'inverno)
+
+backtest:
+  slippage_atr: 0.05       # slittamento all'entrata e sugli stop, in frazione di ATR M15
+  commission_price: 0.0    # commissione andata+ritorno in unita' di prezzo (0 se il broker guadagna solo sullo spread)
+  max_hold_bars: 96        # uscita a mercato dopo 96 candele M15 (24 ore) se ne' TP ne' SL
+  ml:                      # filtro di machine learning (ml.py): scarta i segnali deboli, non ne crea
+    enabled: true
+    min_trades: 60         # operazioni minime per allenarlo
+    min_prob: 0.5          # probabilita' di guadagno minima stimata per tenere un segnale
+  train_months: 6          # walk-forward: mesi di taratura
+  test_months: 2           #               mesi di prova subito dopo
+  min_train_trades: 10
+  grid:                    # valori provati in taratura
+    signal_threshold: [25, 35, 45, 55]
+    trigger_weight: [0.75, 1.5, 3.0]
+  success:                 # criteri minimi (Appendice B: li decide chi commissiona)
+    min_trades: 50
+    min_profit_factor: 1.3
+    max_drawdown_r: 15

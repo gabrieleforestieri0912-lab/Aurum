@@ -1,0 +1,200 @@
+"""Aurum: interfaccia grafica locale.
+
+  python gui.py          apre http://127.0.0.1:8765 nel browser e avvia il ciclo di analisi
+
+Gira solo sul computer del cliente: il server ascolta su 127.0.0.1, non e' raggiungibile da altri PC.
+Usa lo stesso ciclo di main.py (stesse analisi, stessi segnali su Telegram).
+"""
+import html
+import json
+import logging
+import math
+import sys
+import threading
+import time
+import webbrowser
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import pandas as pd
+import yaml
+from dotenv import load_dotenv
+
+import backtest
+import data_mt5 as mt
+import main
+import storage
+
+PORT = 8765
+HERE = Path(__file__).parent
+STATE = {"reps": [], "updated": None, "mt5": {"ok": False, "msg": "Avvio in corso..."}}
+WAKE = threading.Event()
+log = logging.getLogger("gui")
+
+
+def clean(x):
+    """JSON valido per il browser: NaN e infiniti diventano null, date in testo ISO."""
+    if isinstance(x, dict):
+        return {str(k): clean(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [clean(v) for v in x]
+    if isinstance(x, float):
+        return x if math.isfinite(x) else None
+    if isinstance(x, (str, int, bool)) or x is None:
+        return x
+    if hasattr(x, "isoformat"):
+        return x.isoformat()
+    return float(x) if hasattr(x, "__float__") else str(x)
+
+
+def worker(cfg):
+    """Ciclo di analisi in background. Se MT5 non risponde, lo dice nell'interfaccia e riprova."""
+    def on_reps(reps):
+        STATE.update(reps=reps, updated=datetime.now(timezone.utc))
+    while True:
+        try:
+            mt.connect()
+            STATE["mt5"] = {"ok": True, "msg": "MetaTrader 5 collegato"}
+            main.loop(cfg, storage.conn(), on_reps, WAKE)
+        except Exception as e:
+            log.exception("Ciclo di analisi interrotto")
+            STATE["mt5"] = {"ok": False, "msg": str(e)}
+            WAKE.wait(30)
+            WAKE.clear()
+
+
+def closed_trades(db, since=""):
+    rows = db.execute("select symbol, direction, created_utc, closed_utc, result_r, status from signals "
+                      "where closed_utc is not null and closed_utc >= ? order by closed_utc", (since,)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def status():
+    db = storage.conn()
+    try:
+        signals = [dict(r) for r in db.execute(
+            "select id, created_utc, symbol, direction, status, entry, stop_loss, tp1, tp2, lots, result_r "
+            "from signals order by created_utc desc limit 40")]
+        trades = closed_trades(db)
+    finally:
+        db.close()
+    params = []
+    for p in sorted((HERE / "parametri").glob("*.json")):
+        d = json.loads(p.read_text(encoding="utf-8"))
+        d.pop("ml", None)
+        params.append(d)
+    return clean({"pausa": main.PAUSE.exists(), "mt5": STATE["mt5"], "aggiornato": STATE["updated"],
+                  "simboli": STATE["reps"], "segnali": signals, "chiusi": trades, "backtest": params})
+
+
+def fmt_r(v):
+    return f"{v:+.2f}".replace(".", ",") + " R"
+
+
+def report(month):
+    """Report mensile in HTML, pronto da stampare o salvare in PDF dal browser."""
+    start = pd.Timestamp(f"{month}-01", tz="UTC")
+    end = start + pd.DateOffset(months=1)
+    db = storage.conn()
+    try:
+        tr = [t for t in closed_trades(db, start.isoformat()) if t["closed_utc"] < end.isoformat()]
+        sent = db.execute("select count(*) from signals where created_utc >= ? and created_utc < ?",
+                          (start.isoformat(), end.isoformat())).fetchone()[0]
+    finally:
+        db.close()
+    df = pd.DataFrame(tr)
+    s = backtest.stats(df.rename(columns={"result_r": "R"}).assign(time=pd.to_datetime(df.closed_utc))) if tr else {}
+    esiti = {"stopped": "stop", "tp2_hit": "TP2 preso", "tp1_hit": "TP1 preso", "breakeven": "pareggio", "expired": "scaduto"}
+    rows = "".join(f"<tr><td>{t['closed_utc'][8:10]}/{t['closed_utc'][5:7]}</td><td>{t['symbol']}</td>"
+                   f"<td>{'Compra' if t['direction'] == 'BUY' else 'Vendi'}</td>"
+                   f"<td>{html.escape(esiti.get(t['status'], t['status']))}</td><td class=n>{fmt_r(t['result_r'] or 0)}</td></tr>" for t in tr)
+    bt = []
+    for p in sorted((HERE / "parametri").glob("*.json")):
+        d = json.loads(p.read_text(encoding="utf-8"))
+        o = d["fuori_campione"]
+        bt.append(f"<tr><td>{d['simbolo']}</td><td>{d['periodo']}</td><td class=n>{o['operazioni']}</td>"
+                  f"<td class=n>{str(o.get('profit_factor', '-')).replace('.', ',')}</td>"
+                  f"<td class=n>{fmt_r(o.get('totale_R', 0))}</td><td>{'attivi' if d['attivo'] else 'non attivi'}</td></tr>")
+    name = start.strftime("%m/%Y")
+    kpi = (f"<p class=lead>{len(tr)} operazioni chiuse, risultato {fmt_r(s.get('totale_R', 0))}, "
+           f"win rate {str(s.get('win_rate_%', 0)).replace('.', ',')}%, drawdown massimo "
+           f"{str(s.get('max_drawdown_R', 0)).replace('.', ',')} R. Segnali inviati: {sent}.</p>"
+           if tr else f"<p class=lead>Nessuna operazione chiusa a {name}. Segnali inviati: {sent}.</p>")
+    return f"""<!doctype html><html lang=it><meta charset=utf-8><title>Aurum, report di {name}</title>
+<style>body{{font-family:Bahnschrift,'Segoe UI',sans-serif;max-width:46rem;margin:3rem auto;padding:0 1.5rem;color:#17222B;line-height:1.5}}
+h1{{font-weight:300;font-size:2.4rem;margin:0}}h2{{font-weight:600;font-size:1.05rem;margin:2.2rem 0 .6rem}}
+.lead{{font-size:1.15rem}}table{{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}}
+td,th{{text-align:left;padding:.35rem .5rem;border-bottom:1px solid #d5d2c8}}th{{font-weight:600}}.n{{text-align:right}}
+.note{{color:#5b6670;font-size:.9rem;margin-top:2.5rem}}button{{font:inherit;padding:.5rem 1rem;margin-top:1rem}}
+@media print{{button{{display:none}}body{{margin:0}}}}</style>
+<h1>Report di {name}</h1><p class=n style="text-align:left;margin:.2rem 0 1rem">Aurum, analisi oro e Forex</p>{kpi}
+<button onclick="print()">Stampa o salva in PDF</button>
+<h2>Operazioni chiuse</h2><table><tr><th>Chiusa il</th><th>Simbolo</th><th>Direzione</th><th>Esito</th><th class=n>Risultato</th></tr>
+{rows or '<tr><td colspan=5>Nessuna</td></tr>'}</table>
+<h2>Verifica sullo storico (walk-forward fuori campione)</h2><table><tr><th>Simbolo</th><th>Periodo</th>
+<th class=n>Operazioni</th><th class=n>Profit factor</th><th class=n>Risultato</th><th>Parametri tarati</th></tr>{''.join(bt)}</table>
+<p class=note>1 R = la perdita se il prezzo colpisce lo stop loss. Risultati passati e backtest non garantiscono
+risultati futuri. Aurum produce segnali da valutare: non apre ordini e non e' consulenza finanziaria.</p></html>"""
+
+
+class Handler(BaseHTTPRequestHandler):
+    def send(self, code, body, ctype):
+        data = body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", f"{ctype}; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        if u.path == "/":
+            self.send(200, (HERE / "gui" / "index.html").read_text(encoding="utf-8"), "text/html")
+        elif u.path == "/api/stato":
+            self.send(200, json.dumps(status(), ensure_ascii=False), "application/json")
+        elif u.path == "/report":
+            month = parse_qs(u.query).get("mese", [datetime.now(timezone.utc).strftime("%Y-%m")])[0]
+            try:
+                datetime.strptime(month, "%Y-%m")
+            except ValueError:
+                return self.send(400, "Mese non valido: usa il formato AAAA-MM", "text/plain")
+            self.send(200, report(month), "text/html")
+        else:
+            self.send(404, "Pagina non trovata", "text/plain")
+
+    def do_POST(self):
+        if self.headers.get("Origin") not in (None, f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"):
+            return self.send(403, "Richiesta da un altro sito rifiutata", "text/plain")  # niente comandi da pagine web esterne
+        if self.path == "/api/pausa":
+            main.PAUSE.touch()
+        elif self.path == "/api/riprendi":
+            main.PAUSE.unlink(missing_ok=True)
+            WAKE.set()
+        elif self.path == "/api/aggiorna":
+            WAKE.set()
+        else:
+            return self.send(404, "Comando sconosciuto", "text/plain")
+        self.send(200, json.dumps(status(), ensure_ascii=False), "application/json")
+
+    def log_message(self, *a):
+        pass
+
+
+def serve(cfg, open_browser=True):
+    threading.Thread(target=worker, args=(cfg,), daemon=True).start()
+    srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    url = f"http://127.0.0.1:{PORT}"
+    print(f"Aurum e' aperto su {url} (chiudi questa finestra per fermarlo)")
+    if open_browser:
+        threading.Timer(1, webbrowser.open, (url,)).start()
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    load_dotenv()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+                        handlers=[logging.FileHandler("sistema.log", encoding="utf-8"), logging.StreamHandler()])
+    serve(yaml.safe_load(open(HERE / "config.yaml", encoding="utf-8")))

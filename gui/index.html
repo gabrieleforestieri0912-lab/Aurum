@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aurum</title>
+<style>
+:root {
+  --notte: #17222B;      /* sfondo: blu notte da caveau */
+  --pannello: #1F2C37;
+  --filo: #33434F;       /* linee e bordi */
+  --carta: #EAE6DC;      /* testo */
+  --nebbia: #9AA6AE;     /* testo secondario */
+  --oro: #D4AF37;        /* solo per la lancetta e il simbolo scelto */
+  --su: #7DB08F;
+  --giu: #D9735E;
+  --font: Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--notte); color: var(--carta); font-family: var(--font);
+       font-size: 15px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+button, a.btn { font: inherit; color: var(--carta); background: transparent; border: 1px solid var(--filo);
+       padding: .45rem .9rem; border-radius: 4px; cursor: pointer; text-decoration: none; }
+button:hover, a.btn:hover { border-color: var(--nebbia); }
+button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--oro); outline-offset: 2px; }
+h2 { font-weight: 600; font-size: 1.05rem; margin: 0 0 .9rem; }
+.quiet { color: var(--nebbia); }
+.su { color: var(--su); } .giu { color: var(--giu); }
+
+header { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 1rem 2rem;
+         border-bottom: 1px solid var(--filo); }
+.marchio { font-size: 1.5rem; font-weight: 300; letter-spacing: .02em; margin-right: auto; }
+.marchio b { font-weight: 600; color: var(--oro); }
+.stato { display: flex; align-items: center; gap: .5rem; color: var(--nebbia); }
+.punto { width: .6rem; height: .6rem; border-radius: 50%; background: var(--giu); }
+.punto.ok { background: var(--su); }
+#avviso { margin: 1rem 2rem 0; padding: .8rem 1rem; border-left: 3px solid var(--giu); background: var(--pannello); }
+#avviso[hidden] { display: none; }
+
+main { padding: 1.5rem 2rem 3rem; display: grid; gap: 2.5rem; max-width: 1400px; margin: 0 auto; }
+.alto { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 2rem; }
+
+/* la bilancia: l'unico elemento in evidenza */
+.simbolo { font-size: 1.1rem; }
+.prezzo { font-size: 1.1rem; color: var(--nebbia); margin-left: .6rem; }
+.punteggio { font-size: clamp(4rem, 9vw, 7rem); font-weight: 300; line-height: 1; margin: .4rem 0 .2rem;
+             font-stretch: condensed; }
+.previsione { font-size: 1.25rem; margin: 0 0 1.2rem; }
+svg.bilancia { width: 100%; height: auto; display: block; overflow: visible; }
+.lancetta { transition: transform 1.1s cubic-bezier(.3, 1.6, .5, 1); }
+@media (prefers-reduced-motion: reduce) { .lancetta { transition: none; } }
+
+.segnale { margin-top: 1.6rem; padding: 1.1rem 1.2rem; background: var(--pannello); border-left: 3px solid var(--filo); }
+.segnale.BUY { border-left-color: var(--su); } .segnale.SELL { border-left-color: var(--giu); }
+.segnale .dir { font-size: 1.4rem; font-weight: 600; margin: 0 0 .6rem; }
+.livelli { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: .4rem 1.2rem; margin: 0; }
+.livelli dt { color: var(--nebbia); font-size: .85rem; }
+.livelli dd { margin: 0; font-size: 1.15rem; }
+.motivi { margin: .9rem 0 0; padding-left: 1.1rem; color: var(--nebbia); }
+
+.moduli { margin-top: 1.6rem; display: grid; gap: .45rem; }
+.modulo { display: grid; grid-template-columns: 9.5rem 1fr 3rem; align-items: center; gap: .8rem; }
+.barra { position: relative; height: 6px; background: var(--filo); }
+.barra::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--nebbia); }
+.barra i { position: absolute; top: 0; bottom: 0; }
+.modulo .v { text-align: right; }
+
+.grafico { min-height: 460px; border: 1px solid var(--filo); }
+.grafico iframe { width: 100%; height: 100%; min-height: 460px; border: 0; display: block; }
+
+.mercati { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: 1rem; }
+.mercato { text-align: left; padding: .9rem 1rem; display: grid; gap: .2rem; background: var(--pannello); border-color: var(--pannello); }
+.mercato[aria-pressed="true"] { border-color: var(--oro); }
+.mercato .num { font-size: 2rem; font-weight: 300; line-height: 1.1; }
+
+.risultati { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 2rem; align-items: start; }
+.cifre { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 1.5rem; margin: 0; }
+.cifre dt { color: var(--nebbia); font-size: .85rem; }
+.cifre dd { margin: 0; font-size: 1.8rem; font-weight: 300; }
+svg.curva { width: 100%; height: 220px; display: block; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--filo); }
+th { font-weight: 600; color: var(--nebbia); }
+td.n, th.n { text-align: right; }
+.scorre { overflow-x: auto; }
+.vuoto { color: var(--nebbia); padding: 1rem 0; }
+footer { color: var(--nebbia); font-size: .85rem; padding: 0 2rem 2rem; max-width: 70ch; }
+
+@media (max-width: 900px) {
+  header, main { padding-left: 1rem; padding-right: 1rem; }
+  .alto, .risultati { grid-template-columns: 1fr; }
+  .modulo { grid-template-columns: 7.5rem 1fr 2.5rem; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="marchio"><b>Aurum</b> analisi oro e Forex</div>
+  <div class="stato" role="status"><span class="punto" id="punto"></span><span id="mt5">Collegamento a MetaTrader 5...</span></div>
+  <span class="quiet" id="ora"></span>
+  <button id="aggiorna" type="button">Aggiorna ora</button>
+  <button id="pausa" type="button">Metti in pausa i segnali</button>
+  <a class="btn" id="report" href="/report" target="_blank" rel="noopener">Apri il report del mese</a>
+</header>
+<p id="avviso" hidden></p>
+
+<main>
+  <section class="alto">
+    <div id="fuoco" aria-live="polite">
+      <div><span class="simbolo" id="f-simbolo">XAUUSD</span><span class="prezzo" id="f-prezzo"></span></div>
+      <p class="punteggio" id="f-punteggio">0</p>
+      <p class="previsione" id="f-previsione">In attesa della prima analisi</p>
+      <svg class="bilancia" viewBox="0 0 600 96" role="img" aria-labelledby="bil-t">
+        <title id="bil-t">Punteggio da -100 (ribassista) a +100 (rialzista)</title>
+        <rect id="zona-giu" y="34" height="22" fill="var(--giu)" fill-opacity=".14"/>
+        <rect id="zona-su" y="34" height="22" fill="var(--su)" fill-opacity=".14"/>
+        <line x1="20" x2="580" y1="45" y2="45" stroke="var(--filo)" stroke-width="2"/>
+        <g stroke="var(--nebbia)">
+          <line x1="20" x2="20" y1="38" y2="52"/><line x1="160" x2="160" y1="41" y2="49"/>
+          <line x1="300" x2="300" y1="30" y2="60"/><line x1="440" x2="440" y1="41" y2="49"/>
+          <line x1="580" x2="580" y1="38" y2="52"/>
+        </g>
+        <g fill="var(--nebbia)" font-size="20" text-anchor="middle">
+          <text x="20" y="86">-100</text><text x="300" y="86">0</text><text x="580" y="86">+100</text>
+          <text x="20" y="20" text-anchor="start">ribassista</text><text x="580" y="20" text-anchor="end">rialzista</text>
+        </g>
+        <g class="lancetta" id="lancetta" style="transform: translateX(300px)">
+          <polygon points="0,26 -7,12 7,12" fill="var(--oro)"/>
+          <line x1="0" x2="0" y1="26" y2="64" stroke="var(--oro)" stroke-width="3"/>
+        </g>
+      </svg>
+      <p class="quiet" id="soglia" style="margin:.3rem 0 0"></p>
+      <div id="f-segnale"></div>
+      <div class="moduli" id="f-moduli"></div>
+      <div id="f-eventi"></div>
+    </div>
+    <div class="grafico" id="grafico" aria-label="Grafico TradingView"></div>
+  </section>
+
+  <section>
+    <h2>Tutti i mercati</h2>
+    <div class="mercati" id="mercati"></div>
+  </section>
+
+  <section>
+    <h2>Risultati dei segnali chiusi</h2>
+    <div class="risultati">
+      <dl class="cifre" id="cifre"></dl>
+      <div id="curva"></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Segnali inviati</h2>
+    <div class="scorre" id="segnali"></div>
+  </section>
+
+  <section>
+    <h2>Verifica sullo storico</h2>
+    <p class="quiet" style="max-width:70ch;margin-top:0">Ogni mese Aurum prova la strategia su 3 anni di prezzi reali, su periodi che non ha usato per tararsi. I parametri tarati entrano in uso solo se superano i criteri: profit factor almeno 1,3 e drawdown al massimo 15 R.</p>
+    <div class="scorre" id="storico"></div>
+  </section>
+</main>
+<footer>1 R è la perdita se il prezzo colpisce lo stop loss. Aurum produce segnali da valutare: non apre ordini e non è consulenza finanziaria. Risultati passati e backtest non garantiscono risultati futuri.</footer>
+
+<script>
+const NOMI = { structure: "Struttura", trigger: "Trigger di entrata", dollar_yields: "Dollaro e tassi reali",
+               macro: "Macro USA", news: "Notizie (Claude)", cot: "Posizioni dei fondi" };
+const TV = { XAUUSD: "OANDA:XAUUSD", EURUSD: "FX:EURUSD", GBPUSD: "FX:GBPUSD", USDJPY: "FX:USDJPY" };
+let dati = null, scelto = "XAUUSD", graficoDi = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const num = (v, d = 2) => v == null ? "–" : Number(v).toLocaleString("it-IT", { minimumFractionDigits: d, maximumFractionDigits: d });
+const segno = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(Math.round(v));
+const r = v => (v >= 0 ? "+" : "−") + num(Math.abs(v)) + " R";
+const ora = iso => iso ? new Date(iso).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+const X = v => 300 + Math.max(-100, Math.min(100, v)) * 2.8;
+
+function grafico(sym) {
+  if (graficoDi === sym) return;
+  graficoDi = sym;
+  const q = new URLSearchParams({ symbol: TV[sym] || sym, interval: "15", theme: "dark", style: "1", locale: "it",
+                                  timezone: "Europe/Rome", hide_side_toolbar: "0", withdateranges: "1" });
+  $("grafico").innerHTML = `<iframe title="Grafico ${esc(sym)} da TradingView" src="https://s.tradingview.com/widgetembed/?${q}"></iframe>`;
+}
+
+function fuoco(rep, soglia) {
+  $("f-simbolo").textContent = rep.symbol;
+  if (rep.error) {
+    $("f-prezzo").textContent = "";
+    $("f-punteggio").textContent = "–";
+    $("f-previsione").textContent = "Analisi non riuscita: " + rep.error;
+    ["f-segnale", "f-moduli", "f-eventi"].forEach(i => $(i).innerHTML = "");
+    return;
+  }
+  const d = rep.signal?.digits ?? (rep.bid > 50 ? 2 : 5);
+  $("f-prezzo").textContent = num(rep.bid, d);
+  $("f-punteggio").textContent = segno(rep.total);
+  $("f-punteggio").className = "punteggio " + (rep.total > 10 ? "su" : rep.total < -10 ? "giu" : "");
+  $("f-previsione").textContent = `Previsione ${rep.bias}`;
+  $("lancetta").style.transform = `translateX(${X(rep.total)}px)`;
+  $("zona-giu").setAttribute("x", 20); $("zona-giu").setAttribute("width", X(-soglia) - 20);
+  $("zona-su").setAttribute("x", X(soglia)); $("zona-su").setAttribute("width", 580 - X(soglia));
+  $("soglia").textContent = `Un segnale è possibile solo nelle zone colorate, oltre ±${soglia}.`;
+
+  const s = rep.signal;
+  $("f-segnale").innerHTML = s ? `
+    <div class="segnale ${s.direction}">
+      <p class="dir ${s.direction === "BUY" ? "su" : "giu"}">${s.direction === "BUY" ? "Compra" : "Vendi"} ${esc(s.symbol)} a mercato</p>
+      <dl class="livelli">
+        <div><dt>Entrata</dt><dd>${num(s.entry, d)}</dd></div>
+        <div><dt>Stop loss</dt><dd>${num(s.stop_loss, d)}</dd></div>
+        <div><dt>TP1 (2 R)</dt><dd>${num(s.take_profits[0], d)}</dd></div>
+        <div><dt>TP2 (4 R)</dt><dd>${num(s.take_profits.at(-1), d)}</dd></div>
+        <div><dt>Lotti</dt><dd>${s.lots ?? "–"}</dd></div>
+        <div><dt>Valido fino alle</dt><dd>${ora(s.valid_until_utc)}</dd></div>
+      </dl>
+      <ul class="motivi">${s.reasons.map(m => `<li>${esc(m)}</li>`).join("")}</ul>
+    </div>` : `<div class="segnale"><p style="margin:0">Nessun segnale ora: ${esc(rep.no_signal || "condizioni non soddisfatte")}.</p></div>`;
+
+  $("f-moduli").innerHTML = Object.entries(rep.scores).map(([k, v]) => {
+    const w = v == null ? 0 : Math.abs(v) / 2, left = v < 0 ? 50 - w : 50;
+    return `<div class="modulo"><span>${NOMI[k] || k}</span>
+      <span class="barra" role="img" aria-label="${NOMI[k] || k}: ${v == null ? "dati non disponibili" : segno(v)}">
+        <i style="left:${left}%;width:${w}%;background:var(${v < 0 ? "--giu" : "--su"})"></i></span>
+      <span class="v ${v > 0 ? "su" : v < 0 ? "giu" : "quiet"}">${v == null ? "n.d." : segno(v)}</span></div>`;
+  }).join("");
+
+  const ev = rep.events || [];
+  $("f-eventi").innerHTML = ev.length ? `<p class="quiet" style="margin:1.2rem 0 .3rem">Eventi ad alto impatto in arrivo</p>
+    <ul style="margin:0;padding-left:1.1rem">${ev.slice(0, 4).map(e => `<li>${ora(e.time_utc)}: ${esc(e.country)} ${esc(e.title)}</li>`).join("")}</ul>` : "";
+}
+
+function mercati(reps) {
+  $("mercati").innerHTML = reps.map(rep => `
+    <button type="button" class="mercato" aria-pressed="${rep.symbol === scelto}" data-s="${esc(rep.symbol)}">
+      <span>${esc(rep.symbol)}</span>
+      <span class="num ${rep.total > 10 ? "su" : rep.total < -10 ? "giu" : ""}">${rep.error ? "–" : segno(rep.total)}</span>
+      <span class="quiet">${rep.error ? "analisi non riuscita" : rep.signal ? (rep.signal.direction === "BUY" ? "Segnale: compra" : "Segnale: vendi") : rep.bias}</span>
+    </button>`).join("") || `<p class="vuoto">La prima analisi arriva entro pochi minuti dal collegamento a MetaTrader 5.</p>`;
+  document.querySelectorAll(".mercato").forEach(b => b.onclick = () => { scelto = b.dataset.s; disegna(); });
+}
+
+function risultati(chiusi) {
+  const mese = new Date().toISOString().slice(0, 7);
+  const delMese = chiusi.filter(t => t.closed_utc.startsWith(mese));
+  const tot = delMese.reduce((a, t) => a + (t.result_r || 0), 0);
+  const vinte = delMese.filter(t => t.result_r > 0).length;
+  let picco = 0, cum = 0, dd = 0;
+  const punti = chiusi.map(t => { cum += t.result_r || 0; picco = Math.max(picco, cum); dd = Math.max(dd, picco - cum); return cum; });
+  $("cifre").innerHTML = `
+    <div><dt>Questo mese</dt><dd class="${tot > 0 ? "su" : tot < 0 ? "giu" : ""}">${r(tot)}</dd></div>
+    <div><dt>Operazioni chiuse nel mese</dt><dd>${delMese.length}</dd></div>
+    <div><dt>Vinte nel mese</dt><dd>${delMese.length ? Math.round(vinte / delMese.length * 100) + "%" : "–"}</dd></div>
+    <div><dt>Perdita massima dal picco</dt><dd>${num(dd)} R</dd></div>`;
+  if (!punti.length) {
+    $("curva").innerHTML = `<p class="vuoto">Ancora nessun segnale chiuso. La curva dei risultati parte dal primo segnale che raggiunge il TP o lo stop.</p>`;
+    return;
+  }
+  const lo = Math.min(0, ...punti), hi = Math.max(0, ...punti), span = hi - lo || 1;
+  const px = i => 40 + i / Math.max(1, punti.length - 1) * 540, py = v => 200 - (v - lo) / span * 180;
+  $("curva").innerHTML = `<svg class="curva" viewBox="0 0 600 220" role="img" aria-label="Risultato cumulato: ${r(cum)} su ${punti.length} segnali">
+    <line x1="40" x2="580" y1="${py(0)}" y2="${py(0)}" stroke="var(--filo)"/>
+    <text x="34" y="${py(0) + 4}" text-anchor="end" fill="var(--nebbia)" font-size="12">0</text>
+    <polyline fill="none" stroke="var(--carta)" stroke-width="2" points="${punti.map((v, i) => px(i) + "," + py(v)).join(" ")}"/>
+    </svg><p class="quiet" style="margin:.4rem 0 0">${r(cum)} in totale su ${punti.length} segnali chiusi</p>`;
+}
+
+function tabelle(d) {
+  const st = { active: "aperto", tp1_hit: "TP1 preso", tp2_hit: "TP2 preso", stopped: "stop", expired: "scaduto", breakeven: "pareggio" };
+  $("segnali").innerHTML = d.segnali.length ? `<table><thead><tr><th>Creato</th><th>Simbolo</th><th>Direzione</th>
+    <th class="n">Entrata</th><th class="n">Stop</th><th class="n">TP2</th><th>Stato</th><th class="n">Risultato</th></tr></thead><tbody>
+    ${d.segnali.map(s => `<tr><td>${ora(s.created_utc)}</td><td>${esc(s.symbol)}</td><td>${s.direction === "BUY" ? "Compra" : "Vendi"}</td>
+      <td class="n">${s.entry}</td><td class="n">${s.stop_loss}</td><td class="n">${s.tp2}</td><td>${st[s.status] || esc(s.status)}</td>
+      <td class="n ${s.result_r > 0 ? "su" : s.result_r < 0 ? "giu" : ""}">${s.result_r == null ? "–" : r(s.result_r)}</td></tr>`).join("")}
+    </tbody></table>` : `<p class="vuoto">Nessun segnale finora. Aurum ne invia uno solo quando punteggio, trigger e filtri sono tutti d'accordo.</p>`;
+
+  $("storico").innerHTML = d.backtest.length ? `<table><thead><tr><th>Simbolo</th><th>Periodo</th><th class="n">Operazioni</th>
+    <th class="n">Profit factor</th><th class="n">Risultato</th><th class="n">Drawdown</th><th>Parametri tarati</th></tr></thead><tbody>
+    ${d.backtest.map(p => { const o = p.fuori_campione; return `<tr><td>${esc(p.simbolo)}</td><td>${esc(p.periodo)}</td>
+      <td class="n">${o.operazioni}</td><td class="n">${num(o.profit_factor)}</td>
+      <td class="n ${o.totale_R > 0 ? "su" : "giu"}">${r(o.totale_R)}</td><td class="n">${num(o.max_drawdown_R, 1)} R</td>
+      <td>${p.attivo ? "in uso" : "non in uso, criteri non superati"}</td></tr>`; }).join("")}</tbody></table>`
+    : `<p class="vuoto">Nessuna verifica ancora. Avviala con: python backtest.py --symbol XAUUSD --online</p>`;
+}
+
+function disegna() {
+  const d = dati;
+  $("punto").className = "punto" + (d.mt5.ok ? " ok" : "");
+  $("mt5").textContent = d.mt5.ok ? "MetaTrader 5 collegato" : "MetaTrader 5 non collegato";
+  $("avviso").hidden = d.mt5.ok;
+  $("avviso").textContent = d.mt5.ok ? "" : `${d.mt5.msg} Aurum riprova da solo ogni 30 secondi.`;
+  $("ora").textContent = d.aggiornato ? "Analisi delle " + new Date(d.aggiornato).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) : "";
+  $("pausa").textContent = d.pausa ? "Riprendi i segnali" : "Metti in pausa i segnali";
+  if (d.pausa) { $("avviso").hidden = false; $("avviso").textContent = "Segnali in pausa: nessun nuovo segnale finché non premi Riprendi i segnali. Quelli aperti continuano a essere seguiti."; }
+  const rep = d.simboli.find(x => x.symbol === scelto) || d.simboli[0];
+  if (rep) { scelto = rep.symbol; fuoco(rep, rep.soglia || 35); }
+  grafico(scelto);
+  mercati(d.simboli);
+  risultati(d.chiusi);
+  tabelle(d);
+}
+
+async function carica(metodo = "GET", url = "/api/stato") {
+  try {
+    const res = await fetch(url, { method: metodo });
+    if (!res.ok) throw new Error(await res.text());
+    dati = await res.json();
+    disegna();
+  } catch (e) {
+    $("avviso").hidden = false;
+    $("avviso").textContent = "Aurum non risponde. Controlla che la finestra di Aurum sia ancora aperta.";
+  }
+}
+$("aggiorna").onclick = () => carica("POST", "/api/aggiorna");
+$("pausa").onclick = () => carica("POST", dati?.pausa ? "/api/riprendi" : "/api/pausa");
+$("report").href = "/report?mese=" + new Date().toISOString().slice(0, 7);
+grafico(scelto);
+carica();
+setInterval(carica, 15000);
+</script>
+</body>
+</html>

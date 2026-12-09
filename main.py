@@ -1,0 +1,163 @@
+"""Avvio del sistema.
+
+  python main.py            ciclo continuo: analisi ogni N minuti, segnali su Telegram
+  python main.py --once     una sola analisi con report a video (invia il segnale se c'e')
+  python main.py --dry      una sola analisi a video, senza inviare ne' salvare nulla
+  python main.py --dry --briefing   come --dry, piu' il briefing di Claude a video
+
+Kill-switch: crea un file chiamato PAUSA nella cartella (o scrivi /pausa al bot).
+"""
+import argparse
+import logging
+import sys
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import yaml
+from dotenv import load_dotenv
+
+import ai_brief
+import data_mt5 as mt
+import engine
+import news_ai
+import storage
+import telegram_bot as tg
+
+PAUSE = Path("PAUSA")
+log = logging.getLogger("main")
+
+
+def report_text(rep):
+    if "error" in rep:
+        return f"== {rep['symbol']}: errore — {rep['error']}"
+    sc = rep["scores"]
+    lines = [f"== {rep['symbol']}  bid {rep['bid']}  ask {rep['ask']}  |  punteggio {rep['total']:+.0f} "
+             f"-> previsione {rep['bias'].upper()}",
+             "   moduli: " + ", ".join(f"{k} {'n.d.' if v is None else f'{v:+d}'}" for k, v in sc.items()),
+             "   timeframe: " + ", ".join(f"{k} {v:+d}" for k, v in rep["tf_scores"].items()) + f"  |  ATR M15 {rep['atr']:.2f}"]
+    for k, why in rep["reasons"].items():
+        if why:
+            lines.append(f"   {k}: " + "; ".join(why))
+    lv = rep["levels"]
+    if lv:
+        lines.append("   livelli: " + ", ".join(f"{k} {v:.5g}" for k, v in lv.items()))
+    for e in rep["events"]:
+        lines.append(f"   evento in arrivo: {e['country']} {e['title']} {e['time_utc']:%a %H:%M} UTC")
+    lines.append("   SEGNALE: " + (rep["signal"]["direction"] if rep["signal"] else f"nessuno ({rep['no_signal']})"))
+    return "\n".join(lines)
+
+
+def run_once(cfg, db, send=True):
+    news_ai.update(db, cfg["news"])
+    reps = []
+    for sym in cfg["symbols"]:
+        try:
+            reps.append(engine.analyze(sym, cfg, db))
+        except Exception as e:
+            log.exception("Analisi %s fallita", sym)
+            reps.append({"symbol": sym, "error": str(e)})
+    for rep in reps:
+        print(report_text(rep))
+    cands = sorted((r for r in reps if r.get("signal")), key=lambda r: abs(r["total"]), reverse=True)
+    if cands and send:  # sezione 7.3: si invia solo il migliore
+        best = cands[0]
+        why = f"punteggio piu' alto ({best['total']:+.0f})" + (
+            f" tra {len(cands)} setup validi" if len(cands) > 1 else "")
+        storage.save_signal(db, best["signal"])
+        msg = tg.format_signal(best["signal"], why)
+        ai = cfg["ai"]
+        comment = ai["enabled"] and ai_brief.safe(ai_brief.explain_signal, report_text(best), ai["model"])
+        if comment:
+            msg += f"\n\nCommento AI (Claude): {comment}"
+        tg.send(msg)
+        print("\n" + msg)
+    if send:
+        engine.track(db, cfg, tg.send)
+    return reps
+
+
+def briefing(cfg, db, reps):
+    since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    heads = [f"{r['headline']} (oro {r['impatto_oro']}, USD {r['impatto_usd']}, importanza {r['importanza']})"
+             for r in db.execute("select * from news where received_utc >= ? order by importanza desc limit 15", (since,))]
+    return ai_brief.safe(ai_brief.market_brief, [report_text(r) for r in reps], heads, cfg["ai"]["model"])
+
+
+def handle_commands(db, cfg):
+    for cmd in tg.commands():
+        if cmd.startswith("/pausa"):
+            PAUSE.touch()
+            tg.send("Sistema in pausa: nessun nuovo segnale finche' non scrivi /riprendi")
+        elif cmd.startswith("/riprendi"):
+            PAUSE.unlink(missing_ok=True)
+            tg.send("Sistema ripartito")
+        elif cmd.startswith("/stato"):
+            opened = storage.open_signals(db)
+            tg.send(f"Stato: {'IN PAUSA' if PAUSE.exists() else 'attivo'}. Segnali aperti: {len(opened)}")
+        elif cmd.startswith("/ultimo"):
+            s = storage.last_signal(db)
+            tg.send(f"Ultimo segnale: {s['symbol']} {s['direction']} {s['entry']} — stato {s['status']}"
+                    if s else "Nessun segnale finora")
+        elif cmd.startswith("/analisi"):
+            sym = (cmd.split()[1:] or ["XAUUSD"])[0].upper()
+            try:
+                text = report_text(engine.analyze(sym, cfg, db))
+            except Exception as e:
+                tg.send(f"Analisi di {sym} non riuscita: {e}")
+                continue
+            comment = ai_brief.safe(ai_brief.analysis, text, cfg["ai"]["model"])
+            tg.send(text + (f"\n\nCommento AI (Claude): {comment}" if comment else ""))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--once", action="store_true")
+    ap.add_argument("--dry", action="store_true")
+    ap.add_argument("--briefing", action="store_true", help="stampa anche il briefing di Claude")
+    ap.add_argument("--config", default="config.yaml")
+    args = ap.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8")
+    load_dotenv()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+                        handlers=[logging.FileHandler("sistema.log", encoding="utf-8"), logging.StreamHandler()])
+    cfg = yaml.safe_load(open(args.config, encoding="utf-8"))
+    mt.connect()
+    db = storage.conn(":memory:" if args.dry else None)
+    if args.once or args.dry:
+        reps = run_once(cfg, db, send=not args.dry)
+        if args.briefing:
+            print("\nBriefing AI:\n" + (briefing(cfg, db, reps) or "non disponibile (vedi sistema.log)"))
+        return
+    loop(cfg, db)
+
+
+def loop(cfg, db, on_reps=None, wake=None):
+    """Ciclo continuo. on_reps riceve ogni analisi (per l'interfaccia); wake.set() forza un'analisi subito."""
+    tg.send("Sistema avviato. Comandi: /stato /ultimo /analisi [simbolo] /pausa /riprendi")
+    last_brief = None
+    while True:
+        handle_commands(db, cfg)
+        if PAUSE.exists():
+            engine.track(db, cfg, tg.send)  # i segnali aperti si seguono anche in pausa
+        else:
+            reps = run_once(cfg, db)
+            if on_reps:
+                on_reps(reps)
+            now = datetime.now(timezone.utc)
+            if cfg["ai"]["enabled"] and now.hour >= cfg["ai"]["briefing_hour_utc"] and last_brief != now.date():
+                text = briefing(cfg, db, reps)
+                if text:
+                    tg.send(f"Briefing del {now:%d/%m} (Claude)\n\n{text}")
+                last_brief = now.date()
+        for _ in range(cfg["loop_minutes"] * 6):  # controlla i comandi ogni 10 secondi
+            if wake and wake.wait(10):
+                wake.clear()
+                break
+            if not wake:
+                time.sleep(10)
+            handle_commands(db, cfg)
+
+
+if __name__ == "__main__":
+    main()

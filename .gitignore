@@ -1,0 +1,15 @@
+# segreti e dati locali del cliente: mai nel repository
+.env
+*.db
+PAUSA
+sistema.log
+calendario_cache.json
+
+# storico scaricato e risultati rigenerabili con backtest.py
+dati/
+backtest_cache_*.pkl
+backtest_*.csv
+backtest_*.log
+
+__pycache__/
+.pytest_cache/
