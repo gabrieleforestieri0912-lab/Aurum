@@ -4,6 +4,13 @@
 > finanziaria e non apre ordini. Il trading con leva comporta un rischio elevato di perdita:
 > ogni decisione resta tua.
 
+> **English.** Aurum analyses gold (XAUUSD) and forex pairs every five minutes: it reads prices
+> from MetaTrader 5, combines technical, macro and news modules (with Claude classifying the
+> headlines), and sends signals with entry, stop, targets and lot size to Telegram. It never
+> places orders. It includes a local web dashboard, backtesting and walk-forward testing.
+> Windows only: `pip install -r requirements.txt`, then `python gui.py`. It is for study only
+> and is not financial advice.
+
 ## Interfaccia grafica
 
 Doppio clic su **Avvia Aurum.bat** (oppure `python gui.py`): si apre il browser su
