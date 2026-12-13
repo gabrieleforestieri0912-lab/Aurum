@@ -155,8 +155,6 @@ e confrontare i livelli che il report stampa.
   `ai.briefing_hour_utc`) e risponde a `/analisi`. Non cambia mai i segnali; se l'API non risponde il
   sistema continua senza commento.
 
-Documentazione per il cliente: https://claude.ai/artifact/KkhRE84u7qDKjmQtgAs7W3
-
 ## Non ancora fatto (fasi successive della specifica)
 
 - Backtest dei moduli macro/notizie/COT (manca lo storico "come era allora")
