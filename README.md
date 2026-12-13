@@ -1,5 +1,9 @@
 # Aurum: analisi oro (XAUUSD) e Forex
 
+> **Avvertenza.** Aurum produce analisi e segnali a scopo informativo e di studio. Non è consulenza
+> finanziaria e non apre ordini. Il trading con leva comporta un rischio elevato di perdita:
+> ogni decisione resta tua.
+
 ## Interfaccia grafica
 
 Doppio clic su **Avvia Aurum.bat** (oppure `python gui.py`): si apre il browser su
@@ -58,6 +62,13 @@ segnale** (il migliore) su Telegram quando tutte le condizioni sono rispettate. 
 Un modulo senza dati (chiave mancante) esce dalla media e il report lo dice.
 
 ## Installazione (Windows)
+
+Requisiti: **Windows 10/11**, **Python 3.10+ a 64 bit** (il pacchetto `MetaTrader5` esiste solo per Windows) e Git.
+
+```powershell
+git clone https://github.com/gabrieleforestieri0912-lab/Aurum.git
+cd Aurum
+```
 
 1. Installa **MetaTrader 5** dal sito del tuo broker, apri il terminale e fai login al conto
    (meglio un conto demo). Il terminale deve restare aperto: il programma legge i prezzi da lì
