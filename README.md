@@ -161,3 +161,7 @@ e confrontare i livelli che il report stampa.
 - Dashboard web, PostgreSQL (ora SQLite), Volume Profile / CVD, Order/Breaker/Mitigation Block,
   surprise dei dati macro rispetto alle previsioni, altre banche centrali
 - Esecuzione automatica degli ordini (volutamente esclusa: decisione di Appendice B)
+
+## Licenza
+
+Rilasciato sotto licenza **MIT**. Vedi [LICENSE](LICENSE).
