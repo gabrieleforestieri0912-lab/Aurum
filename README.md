@@ -9,15 +9,54 @@
 > headlines), and sends signals with entry, stop, targets and lot size to Telegram. It never
 > places orders. It includes a local web dashboard, backtesting and walk-forward testing.
 > Windows reads prices from MetaTrader 5; on macOS (where the MetaTrader5 Python package does not
-> exist) prices come from Twelve Data. `pip install -r requirements.txt`, then `python gui.py`. It is for study only
+> exist) prices come from Twelve Data. `pip install -r requirements.txt`, then `python gui.py`, or use
+> the one-line installers in `installa/`: started from *Avvia Aurum*, it updates itself from GitHub
+> (`main`, fast-forward only; personal settings go in `config.local.yaml`). It is for study only
 > and is not financial advice.
+
+## Installazione veloce (si aggiorna da solo)
+
+Per chi vuole solo usare Aurum. Un comando scarica Aurum in Documenti con git, prepara Python e le
+librerie, crea il file `.env` da compilare e il collegamento **Aurum** sul Desktop. Se mancano Git o
+Python li installa (su Windows con winget, chiedendo conferma).
+
+Windows: apri **PowerShell** e incolla
+
+```powershell
+irm https://raw.githubusercontent.com/gabrieleforestieri0912-lab/Aurum/main/installa/windows.ps1 | iex
+```
+
+Mac: apri il **Terminale** e incolla
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/gabrieleforestieri0912-lab/Aurum/main/installa/mac.sh)"
+```
+
+Poi compila il `.env` che si apre da solo: senza MetaTrader 5 servono `TWELVEDATA_API_KEY`,
+`CAPITALE_CONTO` (il tuo capitale, per i lotti) e su Windows `FONTE_DATI=online`; per l'AI
+`XKIRO_API_KEY`. Telegram è facoltativo: ognuno crea il proprio bot con @BotFather. Usare il bot di
+un altro manderebbe ogni messaggio più volte e i comandi arriverebbero a uno solo.
+
+Ognuno ha il suo Aurum: capitale e lotti propri, pausa propria, quote gratuite proprie (Twelve Data,
+xkiro). I segnali arrivano solo mentre il proprio computer è acceso e Aurum è aperto.
+
+**Aggiornamenti.** Aurum aperto da *Avvia Aurum* (o dal collegamento sul Desktop) scarica da GitHub
+l'ultima versione di `main` prima di partire e poi ogni ora (`auto_update` in `config.yaml`). Se
+trova una versione nuova mentre gira, si riavvia da solo tra un'analisi e l'altra e la pagina nel
+browser si ricarica. In fondo alla pagina c'è la versione in uso. Nessuna modifica locale viene
+sovrascritta: se tocchi i file di Aurum l'aggiornamento si ferma e la pagina dice quali file lo
+bloccano. Per questo le impostazioni personali vanno in **`config.local.yaml`** (vedi
+`config.local.example.yaml`): contiene solo le voci da cambiare, vale sopra `config.yaml` e git lo
+ignora, come il `.env`. Chi modifica il codice può spegnere l'aggiornamento con
+`auto_update: {enabled: false}` in `config.local.yaml`. Con `python gui.py` lanciato a mano Aurum non
+si aggiorna mai.
 
 ## Interfaccia grafica
 
 Doppio clic su **Avvia Aurum.bat** (oppure `python gui.py`): si apre il browser su
 http://127.0.0.1:8765. Aurum gira solo su questo computer: il server ascolta su 127.0.0.1 e non è
 raggiungibile da altri PC. Nella finestra nera resta acceso il ciclo di analisi (lo stesso di
-`python main.py`): chiuderla ferma Aurum.
+`python main.py`): chiuderla ferma Aurum. *Avvia Aurum* prima scarica gli aggiornamenti (vedi sopra).
 
 Cosa mostra: punteggio e previsione per ogni simbolo, segnale attivo con entrata, stop, TP e lotti,
 grafico TradingView, risultati dei segnali chiusi in R, storico dei segnali, verifica sullo storico.

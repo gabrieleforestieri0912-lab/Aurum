@@ -16,3 +16,6 @@ __pycache__/
 
 # ambiente virtuale di Python
 .venv/
+
+# impostazioni personali (vedi config.local.example.yaml): gli aggiornamenti da GitHub non le toccano
+config.local.yaml

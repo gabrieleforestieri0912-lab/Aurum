@@ -1,6 +1,10 @@
 import json
 
+import pytest
+
+import aggiorna
 import gui
+import main
 import storage
 
 
@@ -42,3 +46,51 @@ def test_second_aurum_does_not_start(monkeypatch):
     finally:
         first.server_close()
     assert started == []
+
+
+@pytest.fixture
+def updates(monkeypatch):
+    """aggiorna.update finto: restituisce changed e conta le chiamate."""
+    calls = []
+    result = {"changed": True}
+    monkeypatch.setattr(aggiorna, "update", lambda: calls.append(1) or (result["changed"], "Aggiornato alla versione x"))
+    monkeypatch.setenv("AURUM_AVVIO", "1")
+    yield calls, result
+    gui.RESTART.clear()
+
+
+def test_update_check_only_when_opened_from_the_launcher(updates, monkeypatch):
+    calls, _ = updates
+    monkeypatch.delenv("AURUM_AVVIO")  # python gui.py a mano: nessuno saprebbe riaprirlo
+    assert gui.update_check({"auto_update": {"enabled": True, "check_hours": 0}})() is False
+    assert calls == []
+
+
+def test_update_check_respects_settings(updates):
+    calls, result = updates
+    assert gui.update_check({"auto_update": {"enabled": False, "check_hours": 0}})() is False
+    assert gui.update_check({"auto_update": {"enabled": True, "check_hours": 1}})() is False  # troppo presto
+    assert calls == []
+    check = gui.update_check({"auto_update": {"enabled": True, "check_hours": 0}})
+    assert check() is True and gui.STATE["aggiornamento"] == "Aggiornato alla versione x"
+    result["changed"] = False
+    assert check() is False and len(calls) == 2
+
+
+def test_analysis_loop_ends_between_cycles_when_told_to(monkeypatch, tmp_path):
+    runs = []
+    monkeypatch.setattr(main, "PAUSE", tmp_path / "PAUSA")
+    monkeypatch.setattr(main, "run_once", lambda cfg, db: runs.append(1) or [])
+    monkeypatch.setattr(main, "handle_commands", lambda db, cfg: None)
+    monkeypatch.setattr(main.tg, "send", lambda text: None)
+    main.loop({"ai": {"enabled": False}, "loop_minutes": 5}, None, stop=lambda: True)
+    assert runs == [1]  # un ciclo completo, poi esce senza aspettare i 5 minuti
+
+
+def test_new_version_closes_the_server_with_the_restart_code(updates, monkeypatch):
+    monkeypatch.setattr(gui, "PORT", 8798)
+    monkeypatch.setattr(gui.mt, "connect", lambda: None)
+    monkeypatch.setattr(gui.mt, "source_name", lambda: "prova")
+    monkeypatch.setattr(gui.main, "loop", lambda *a: None)  # il ciclo finisce = versione nuova scaricata
+    monkeypatch.setattr(gui.storage, "conn", lambda: None)
+    assert gui.serve({}, open_browser=False) == aggiorna.RESTART

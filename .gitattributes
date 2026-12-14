@@ -1,2 +1,5 @@
-# lo script di avvio per Mac deve avere fine riga Unix anche se salvato da Windows
+# gli script per Mac devono avere fine riga Unix anche se salvati da Windows
 *.command text eol=lf
+*.sh text eol=lf
+# e quelli per Windows fine riga Windows (cmd sbaglia i salti con le fini riga Unix)
+*.bat text eol=crlf

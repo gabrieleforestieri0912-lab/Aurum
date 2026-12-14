@@ -4,11 +4,13 @@
 
 Gira solo sul computer del cliente: il server ascolta su 127.0.0.1, non e' raggiungibile da altri PC.
 Usa lo stesso ciclo di main.py (stesse analisi, stessi segnali su Telegram).
+Aperto da "Avvia Aurum" (aggiorna.py) si aggiorna anche mentre gira: vedi update_check.
 """
 import html
 import json
 import logging
 import math
+import os
 import sys
 import threading
 import time
@@ -19,18 +21,21 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pandas as pd
-import yaml
 from dotenv import load_dotenv
 
+import aggiorna
 import backtest
 import data_mt5 as mt
 import main
+import settings
 import storage
 
 PORT = 8765
 HERE = Path(__file__).parent
-STATE = {"reps": [], "updated": None, "mt5": {"ok": False, "msg": "Avvio in corso..."}}
+STATE = {"reps": [], "updated": None, "mt5": {"ok": False, "msg": "Avvio in corso..."},
+         "versione": aggiorna.version(), "aggiornamento": os.getenv("AURUM_AGGIORNAMENTO", "")}
 WAKE = threading.Event()
+RESTART = threading.Event()  # versione nuova scaricata: il server si chiude e aggiorna.py riapre Aurum
 log = logging.getLogger("gui")
 
 
@@ -49,15 +54,44 @@ def clean(x):
     return float(x) if hasattr(x, "__float__") else str(x)
 
 
-def worker(cfg):
-    """Ciclo di analisi in background. Se MT5 non risponde, lo dice nell'interfaccia e riprova."""
+def update_check(cfg):
+    """Funzione per main.loop: True quando ha scaricato una versione nuova e Aurum va riaperto.
+
+    Solo con Aurum aperto da "Avvia Aurum" (AURUM_AVVIO, messo da aggiorna.py, che sa riaprirlo) e
+    con auto_update.enabled; al massimo un controllo ogni auto_update.check_hours ore. Il primo
+    controllo lo ha gia' fatto aggiorna.py prima di aprire Aurum."""
+    au = cfg.get("auto_update") or {}
+    if not os.getenv("AURUM_AVVIO") or not au.get("enabled", True):
+        return lambda: False
+    every = float(au.get("check_hours", 1)) * 3600
+    last = [time.monotonic()]
+
+    def check():
+        if time.monotonic() - last[0] < every:
+            return False
+        last[0] = time.monotonic()
+        changed, msg = aggiorna.update()
+        STATE["aggiornamento"] = msg
+        log.info("Aggiornamento da GitHub: %s", msg)
+        return changed
+    return check
+
+
+def worker(cfg, srv=None):
+    """Ciclo di analisi in background. Se MT5 non risponde, lo dice nell'interfaccia e riprova.
+    Se il ciclo finisce per un aggiornamento, chiude il server: serve() esce con aggiorna.RESTART."""
     def on_reps(reps):
         STATE.update(reps=reps, updated=datetime.now(timezone.utc))
+    stop = update_check(cfg)
     while True:
         try:
             mt.connect()
             STATE["mt5"] = {"ok": True, "msg": mt.source_name()}
-            main.loop(cfg, storage.conn(), on_reps, WAKE)
+            main.loop(cfg, storage.conn(), on_reps, WAKE, stop)
+            RESTART.set()
+            if srv:
+                srv.shutdown()
+            return
         except Exception as e:
             log.exception("Ciclo di analisi interrotto")
             STATE["mt5"] = {"ok": False, "msg": str(e)}
@@ -112,6 +146,7 @@ def status():
         d.pop("ml", None)
         params.append(d)
     return clean({"pausa": main.PAUSE.exists(), "mt5": STATE["mt5"], "aggiornato": STATE["updated"],
+                  "versione": STATE["versione"], "aggiornamento": STATE["aggiornamento"],
                   "simboli": STATE["reps"], "segnali": signals, "chiusi": trades, "backtest": params,
                   "confronto": confronto(trades, shadow)})
 
@@ -227,6 +262,7 @@ class Server(ThreadingHTTPServer):
 
 
 def serve(cfg, open_browser=True):
+    """Codice d'uscita: 0, oppure aggiorna.RESTART se Aurum si e' aggiornato e va riaperto."""
     url = f"http://127.0.0.1:{PORT}"
     try:  # prima la porta, poi il ciclo di analisi: un secondo avvio non deve analizzare ne' inviare nulla
         srv = Server(("127.0.0.1", PORT), Handler)
@@ -234,12 +270,17 @@ def serve(cfg, open_browser=True):
         print(f"Aurum e' gia' aperto (porta {PORT} occupata): apro {url}")
         if open_browser:
             webbrowser.open(url)
-        return
-    threading.Thread(target=worker, args=(cfg,), daemon=True).start()
+        return 0
+    threading.Thread(target=worker, args=(cfg, srv), daemon=True).start()
     print(f"Aurum e' aperto su {url} (chiudi questa finestra per fermarlo)")
-    if open_browser:
+    if open_browser and not os.getenv("AURUM_RIAPERTO"):  # dopo un aggiornamento la pagina aperta si ricarica da sola
         threading.Timer(1, webbrowser.open, (url,)).start()
     srv.serve_forever()
+    srv.server_close()
+    if RESTART.is_set():
+        log.info("Versione nuova scaricata: Aurum si riapre")
+        return aggiorna.RESTART
+    return 0
 
 
 if __name__ == "__main__":
@@ -247,4 +288,4 @@ if __name__ == "__main__":
     load_dotenv()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
                         handlers=[logging.FileHandler("sistema.log", encoding="utf-8"), logging.StreamHandler()])
-    serve(yaml.safe_load(open(HERE / "config.yaml", encoding="utf-8")))
+    sys.exit(serve(settings.load(HERE / "config.yaml")))

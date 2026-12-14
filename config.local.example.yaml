@@ -1,0 +1,14 @@
+# Impostazioni personali. Copia questo file in "config.local.yaml" e lascia solo le voci da cambiare:
+# valgono al posto di quelle di config.yaml. config.local.yaml resta solo sul tuo computer, quindi
+# gli aggiornamenti automatici da GitHub non lo toccano. Le chiavi API vanno nel .env, mai qui.
+
+# Esempio: solo oro ed euro/dollaro, con il nome del simbolo usato dal tuo broker
+# symbols: [XAUUSD.m, EURUSD.m]
+
+# Esempio: rischiare lo 0,5% del capitale per operazione (cambia solo questa voce di "risk")
+# risk:
+#   risk_pct: 0.5
+
+# Esempio: niente aggiornamenti automatici (per chi modifica il codice)
+# auto_update:
+#   enabled: false

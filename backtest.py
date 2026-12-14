@@ -21,10 +21,10 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import yaml
 
 import engine
 import ml
+import settings
 import technical as ta
 from technical import NY
 
@@ -276,7 +276,7 @@ def main():
     ap.add_argument("--rebuild", action="store_true", help="ricalcola i punteggi anche se in cache")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    cfg = yaml.safe_load(open(args.config, encoding="utf-8"))
+    cfg = settings.load(args.config)
     sym = args.symbol.upper()
 
     print(f"Carico lo storico M15 di {sym}...")

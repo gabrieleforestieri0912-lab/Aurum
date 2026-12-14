@@ -170,7 +170,8 @@ footer { color: var(--nebbia); font-size: .85rem; padding: 0 2rem 2rem; max-widt
     <div class="scorre" id="storico"></div>
   </section>
 </main>
-<footer>1 R è la perdita se il prezzo colpisce lo stop loss. Aurum produce segnali da valutare: non apre ordini e non è consulenza finanziaria. Risultati passati e backtest non garantiscono risultati futuri.</footer>
+<footer>1 R è la perdita se il prezzo colpisce lo stop loss. Aurum produce segnali da valutare: non apre ordini e non è consulenza finanziaria. Risultati passati e backtest non garantiscono risultati futuri.
+  <p id="versione"></p></footer>
 
 <script>
 const NOMI = { structure: "Struttura", trigger: "Trigger di entrata", dollar_yields: "Dollaro e tassi reali",
@@ -316,6 +317,8 @@ function disegna() {
   $("avviso").textContent = d.mt5.ok ? "" : `${d.mt5.msg} Aurum riprova da solo ogni 30 secondi.`;
   $("ora").textContent = d.aggiornato ? "Analisi delle " + new Date(d.aggiornato).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) : "";
   $("pausa").textContent = d.pausa ? "Riprendi i segnali" : "Metti in pausa i segnali";
+  const agg = d.aggiornamento || "";
+  $("versione").textContent = agg.includes(d.versione) ? agg : `Versione ${d.versione}.` + (agg ? ` ${agg}` : "");
   if (d.pausa) { $("avviso").hidden = false; $("avviso").textContent = "Segnali in pausa: nessun nuovo segnale finché non premi Riprendi i segnali. Quelli aperti continuano a essere seguiti."; }
   const rep = d.simboli.find(x => x.symbol === scelto) || d.simboli[0];
   if (rep) { scelto = rep.symbol; fuoco(rep, rep.soglia || 35); }
@@ -326,15 +329,18 @@ function disegna() {
   tabelle(d);
 }
 
+let versione = null;
 async function carica(metodo = "GET", url = "/api/stato") {
   try {
     const res = await fetch(url, { method: metodo });
     if (!res.ok) throw new Error(await res.text());
     dati = await res.json();
+    if (versione && dati.versione !== versione) return location.reload();  // Aurum si e' aggiornato: pagina nuova
+    versione = dati.versione;
     disegna();
   } catch (e) {
     $("avviso").hidden = false;
-    $("avviso").textContent = "Aurum non risponde. Controlla che la finestra di Aurum sia ancora aperta.";
+    $("avviso").textContent = "Aurum non risponde. Se si sta aggiornando torna da solo tra pochi secondi; altrimenti controlla che la finestra di Aurum sia ancora aperta.";
   }
 }
 $("aggiorna").onclick = () => carica("POST", "/api/aggiorna");

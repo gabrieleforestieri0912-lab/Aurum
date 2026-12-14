@@ -14,13 +14,14 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import yaml
 from dotenv import load_dotenv
 
 import ai_brief
+import aggiorna
 import data_mt5 as mt
 import engine
 import news_ai
+import settings
 import storage
 import telegram_bot as tg
 
@@ -124,7 +125,7 @@ def main():
     load_dotenv()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
                         handlers=[logging.FileHandler("sistema.log", encoding="utf-8"), logging.StreamHandler()])
-    cfg = yaml.safe_load(open(args.config, encoding="utf-8"))
+    cfg = settings.load(args.config)
     mt.connect()
     db = storage.conn(":memory:" if args.dry else None)
     if args.once or args.dry:
@@ -135,9 +136,10 @@ def main():
     loop(cfg, db)
 
 
-def loop(cfg, db, on_reps=None, wake=None):
-    """Ciclo continuo. on_reps riceve ogni analisi (per l'interfaccia); wake.set() forza un'analisi subito."""
-    tg.send("Sistema avviato. Comandi: /stato /ultimo /analisi [simbolo] /pausa /riprendi")
+def loop(cfg, db, on_reps=None, wake=None, stop=None):
+    """Ciclo continuo. on_reps riceve ogni analisi (per l'interfaccia); wake.set() forza un'analisi subito.
+    stop() viene chiamata alla fine di ogni ciclo: se vale True il ciclo finisce (riavvio dopo un aggiornamento)."""
+    tg.send(f"Sistema avviato (versione {aggiorna.version()}). Comandi: /stato /ultimo /analisi [simbolo] /pausa /riprendi")
     last_brief = None
     while True:
         handle_commands(db, cfg)
@@ -153,6 +155,8 @@ def loop(cfg, db, on_reps=None, wake=None):
                 if text:
                     tg.send(f"Briefing AI del {now:%d/%m}\n\n{text}")
                 last_brief = now.date()
+        if stop and stop():
+            return
         for _ in range(cfg["loop_minutes"] * 6):  # controlla i comandi ogni 10 secondi
             if wake and wake.wait(10):
                 wake.clear()

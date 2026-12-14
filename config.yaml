@@ -1,5 +1,7 @@
 # Configurazione del sistema. Tutti i numeri sono parametri: si cambiano qui, non nel codice.
 # Le chiavi API stanno nel file .env (vedi .env.example), mai qui.
+# Per cambiare qualcosa solo sul tuo computer usa config.local.yaml (vedi config.local.example.yaml):
+# questo file arriva da GitHub con gli aggiornamenti automatici e non va modificato.
 
 # Simboli da analizzare: il nome esatto come appare in MetaTrader 5 (a volte "GOLD" o "XAUUSD.m").
 symbols: [XAUUSD, EURUSD, GBPUSD, USDJPY]
@@ -63,6 +65,10 @@ ai: # notizie (news_ai.py) e commenti su segnali e mercato (ai_brief.py); l'AI n
     - qwen/qwen3.8-max:free
     - cohere/command-a-plus
   briefing_hour_utc: 6 # briefing giornaliero su Telegram dopo quest'ora (06:00 UTC = 07:00 Italia d'inverno)
+
+auto_update: # aggiornamento da GitHub (aggiorna.py), solo con Aurum aperto da "Avvia Aurum"
+  enabled: true
+  check_hours: 1 # mentre gira, ogni quante ore cercare una versione nuova; si riavvia tra un'analisi e l'altra
 
 backtest:
   slippage_atr: 0.05 # slittamento all'entrata e sugli stop, in frazione di ATR M15
