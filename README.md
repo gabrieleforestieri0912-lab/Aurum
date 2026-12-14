@@ -206,12 +206,28 @@ gli indicatori (RSI, MACD, EMA, ATR, Bollinger, VWAP, pivot) sono calcolati in P
 prezzi del broker, con le formule standard di TradingView. Usa TradingView per guardare il grafico
 e confrontare i livelli che il report stampa.
 
-## Intelligenza artificiale (Claude via API)
+## Intelligenza artificiale (Claude o modelli gratuiti di xkiro.com)
 
 - `news_ai.py`: classifica i titoli Finnhub (impatto su oro e dollaro) e alimenta il modulo Notizie.
 - `ai_brief.py`: commenta ogni segnale inviato, prepara il briefing giornaliero (dopo
   `ai.briefing_hour_utc`) e risponde a `/analisi`. Non cambia mai i segnali; se l'API non risponde il
   sistema continua senza commento.
+
+Il fornitore si sceglie in `config.yaml` → `ai.provider`:
+
+- `xkiro` (impostato): i modelli gratuiti di [xkiro.com](https://xkiro.com), con la chiave in
+  `XKIRO_API_KEY` nel `.env` (account gratuito, chiave da *Dashboard → API keys*). I modelli di
+  `ai.xkiro_models` si provano in ordine: se uno non risponde si passa al successivo. Il piano gratuito
+  dà 500.000 token al giorno (1 milione con la verifica Telegram), condivisi tra i modelli gratuiti:
+  finiti quelli, notizie e commenti si fermano fino alle 00:00 UTC e il resto di Aurum continua.
+- `claude`: l'API di Anthropic (`ANTHROPIC_API_KEY` oppure `ant auth login`), modello in `ai.model`
+  e `news.model`.
+
+Con xkiro le risposte dei modelli vengono controllate prima di entrare nel punteggio: una valutazione
+fuori schema (tema o impatto non previsti) viene scartata. xkiro è un rivenditore (ditta individuale in
+Vietnam): titoli delle notizie e report di analisi passano da xkiro e dal fornitore del modello (Qwen,
+DeepSeek, GLM, Cohere). Non contengono dati personali né il saldo del conto. I modelli gratuiti possono
+cambiare senza preavviso: se uno sparisce, sostituiscilo in `ai.xkiro_models` (elenco su xkiro.com/models).
 
 ## Non ancora fatto (fasi successive della specifica)
 

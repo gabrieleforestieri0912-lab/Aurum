@@ -3,7 +3,7 @@
   python main.py            ciclo continuo: analisi ogni N minuti, segnali su Telegram
   python main.py --once     una sola analisi con report a video (invia il segnale se c'e')
   python main.py --dry      una sola analisi a video, senza inviare ne' salvare nulla
-  python main.py --dry --briefing   come --dry, piu' il briefing di Claude a video
+  python main.py --dry --briefing   come --dry, piu' il briefing dell'AI a video
 
 Kill-switch: crea un file chiamato PAUSA nella cartella (o scrivi /pausa al bot).
 """
@@ -49,7 +49,7 @@ def report_text(rep):
 
 
 def run_once(cfg, db, send=True):
-    news_ai.update(db, cfg["news"])
+    news_ai.update(db, cfg["news"], cfg["ai"])
     reps = []
     for sym in cfg["symbols"]:
         try:
@@ -67,9 +67,9 @@ def run_once(cfg, db, send=True):
         storage.save_signal(db, best["signal"])
         msg = tg.format_signal(best["signal"], why)
         ai = cfg["ai"]
-        comment = ai["enabled"] and ai_brief.safe(ai_brief.explain_signal, report_text(best), ai["model"])
+        comment = ai["enabled"] and ai_brief.safe(ai_brief.explain_signal, report_text(best), ai)
         if comment:
-            msg += f"\n\nCommento AI (Claude): {comment}"
+            msg += f"\n\nCommento AI: {comment}"
         tg.send(msg)
         print("\n" + msg)
     shadows = sorted((r["shadow"] for r in reps if r.get("shadow")), key=lambda s: abs(s["score"]), reverse=True)
@@ -84,7 +84,7 @@ def briefing(cfg, db, reps):
     since = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
     heads = [f"{r['headline']} (oro {r['impatto_oro']}, USD {r['impatto_usd']}, importanza {r['importanza']})"
              for r in db.execute("select * from news where received_utc >= ? order by importanza desc limit 15", (since,))]
-    return ai_brief.safe(ai_brief.market_brief, [report_text(r) for r in reps], heads, cfg["ai"]["model"])
+    return ai_brief.safe(ai_brief.market_brief, [report_text(r) for r in reps], heads, cfg["ai"])
 
 
 def handle_commands(db, cfg):
@@ -109,15 +109,15 @@ def handle_commands(db, cfg):
             except Exception as e:
                 tg.send(f"Analisi di {sym} non riuscita: {e}")
                 continue
-            comment = ai_brief.safe(ai_brief.analysis, text, cfg["ai"]["model"])
-            tg.send(text + (f"\n\nCommento AI (Claude): {comment}" if comment else ""))
+            comment = ai_brief.safe(ai_brief.analysis, text, cfg["ai"])
+            tg.send(text + (f"\n\nCommento AI: {comment}" if comment else ""))
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--once", action="store_true")
     ap.add_argument("--dry", action="store_true")
-    ap.add_argument("--briefing", action="store_true", help="stampa anche il briefing di Claude")
+    ap.add_argument("--briefing", action="store_true", help="stampa anche il briefing dell'AI")
     ap.add_argument("--config", default="config.yaml")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
@@ -151,7 +151,7 @@ def loop(cfg, db, on_reps=None, wake=None):
             if cfg["ai"]["enabled"] and now.hour >= cfg["ai"]["briefing_hour_utc"] and last_brief != now.date():
                 text = briefing(cfg, db, reps)
                 if text:
-                    tg.send(f"Briefing del {now:%d/%m} (Claude)\n\n{text}")
+                    tg.send(f"Briefing AI del {now:%d/%m}\n\n{text}")
                 last_brief = now.date()
         for _ in range(cfg["loop_minutes"] * 6):  # controlla i comandi ogni 10 secondi
             if wake and wake.wait(10):

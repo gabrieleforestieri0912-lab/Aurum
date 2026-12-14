@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 import anthropic
 import requests
 
+import xkiro
 from macro import is_gold, usd_sign
 from storage import now_iso
 
@@ -80,8 +81,30 @@ def classify(items, model):
     return json.loads(raw)["notizie"]
 
 
-def update(db, cfg):
-    """Scarica i titoli, classifica solo quelli nuovi e li salva. Errori loggati, mai fatali."""
+def valid(r):
+    """La risposta di un modello e' dato esterno: entra nel punteggio solo se rispetta lo schema."""
+    p = ITEM["properties"]
+    try:
+        return (isinstance(r, dict) and isinstance(r["id"], str) and r["tema"] in p["tema"]["enum"]
+                and r["impatto_oro"] in IMPACT and r["impatto_usd"] in IMPACT and r["importanza"] in (1, 2, 3, 4, 5)
+                and r["durata_stimata"] in ("breve", "lunga") and isinstance(r["confidenza"], (int, float))
+                and isinstance(r["motivo"], str))
+    except (KeyError, TypeError):
+        return False
+
+
+def classify_xkiro(items, models):
+    """Come classify, con i modelli gratuiti di xkiro.com: lo schema va nel prompt e si controlla dopo."""
+    text = "\n".join(f"[{i['id']}] {i['headline']} — {i['summary']}" for i in items)
+    system = (SYSTEM + "\nRispondi SOLO con un oggetto JSON, senza altro testo, che rispetta questo schema:\n"
+              + json.dumps(SCHEMA, ensure_ascii=False))
+    out = xkiro.chat(system, f"Titoli da valutare:\n{text}", models, want_json=True)
+    return out.get("notizie", []) if isinstance(out, dict) else []
+
+
+def update(db, cfg, ai=None):
+    """Scarica i titoli, classifica solo quelli nuovi e li salva. Errori loggati, mai fatali.
+    ai = config.yaml -> ai: con provider "xkiro" la classificazione usa i modelli gratuiti di xkiro.com."""
     try:
         items = fetch_headlines()
     except Exception as e:
@@ -93,11 +116,15 @@ def update(db, cfg):
     new = [i for i in items if i["id"] not in seen][: cfg["max_headlines_per_run"]]
     if not new:
         return
+    use_xkiro = (ai or {}).get("provider") == "xkiro"
     try:
-        rated = {r["id"]: r for r in classify(new, cfg["model"])}
-    except anthropic.APIError as e:
-        log.warning("Claude non disponibile: %s", e)
+        out = classify_xkiro(new, ai["xkiro_models"]) if use_xkiro else classify(new, cfg["model"])
+    except Exception as e:  # API non raggiungibile, quota finita, risposta illeggibile
+        log.warning("Classificazione notizie non disponibile (%s): %s", "xkiro" if use_xkiro else "Claude", e)
         return
+    rated = {r["id"]: r for r in out if valid(r)}
+    if len(rated) < len(out):
+        log.warning("Scartate %d valutazioni di notizie non valide", len(out) - len(rated))
     for i in new:
         r = rated.get(i["id"])
         if not r:

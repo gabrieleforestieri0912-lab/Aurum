@@ -8,6 +8,8 @@ import logging
 
 import anthropic
 
+import xkiro
+
 log = logging.getLogger(__name__)
 
 SYSTEM = """Sei l'analista di supporto di un sistema quantitativo su oro (XAUUSD) e Forex.
@@ -21,7 +23,12 @@ Regole:
   da valutare, la decisione resta al trader."""
 
 
-def _ask(prompt, model, max_words):
+def _ask(prompt, ai, max_words):
+    """ai = config.yaml -> ai: provider "claude" (API Anthropic) oppure "xkiro" (modelli gratuiti)."""
+    user = f"{prompt}\n\nRispondi in massimo {max_words} parole."
+    if ai.get("provider") == "xkiro":
+        return xkiro.chat(SYSTEM, user, ai["xkiro_models"]) or None
+    model = ai["model"]
     client = anthropic.Anthropic()  # ANTHROPIC_API_KEY nel .env, oppure `ant auth login`
     resp = client.beta.messages.create(
         model=model,
@@ -30,7 +37,7 @@ def _ask(prompt, model, max_words):
         fallbacks="default",
         system=SYSTEM,
         output_config={"effort": "low"},
-        messages=[{"role": "user", "content": f"{prompt}\n\nRispondi in massimo {max_words} parole."}],
+        messages=[{"role": "user", "content": user}],
     )
     if resp.stop_reason == "refusal":
         log.warning("Claude ha rifiutato il commento")
@@ -47,18 +54,18 @@ def safe(fn, *args):
         return None
 
 
-def explain_signal(report, model):
+def explain_signal(report, ai):
     return _ask("Spiega questo segnale: perche' il sistema lo propone, cosa lo rafforza, cosa lo indebolisce "
-                f"e cosa lo invaliderebbe.\n\n{report}", model, 120)
+                f"e cosa lo invaliderebbe.\n\n{report}", ai, 120)
 
 
-def market_brief(reports, headlines, model):
+def market_brief(reports, headlines, ai):
     news = "\n".join(f"- {h}" for h in headlines) or "nessuna notizia classificata"
     return _ask("Prepara il briefing di mercato di oggi. Parti dall'oro (XAUUSD): scenario prevalente, livelli "
                 "da guardare, eventi della giornata, rischi. Poi una riga per ciascun altro simbolo.\n\n"
-                + "\n\n".join(reports) + f"\n\nNotizie recenti gia' classificate:\n{news}", model, 250)
+                + "\n\n".join(reports) + f"\n\nNotizie recenti gia' classificate:\n{news}", ai, 250)
 
 
-def analysis(report, model):
+def analysis(report, ai):
     return _ask("Commenta la situazione attuale di questo simbolo: scenario prevalente, livelli chiave, "
-                f"eventi, rischi.\n\n{report}", model, 150)
+                f"eventi, rischi.\n\n{report}", ai, 150)
