@@ -56,7 +56,7 @@ def worker(cfg):
     while True:
         try:
             mt.connect()
-            STATE["mt5"] = {"ok": True, "msg": "MetaTrader 5 collegato"}
+            STATE["mt5"] = {"ok": True, "msg": mt.source_name()}
             main.loop(cfg, storage.conn(), on_reps, WAKE)
         except Exception as e:
             log.exception("Ciclo di analisi interrotto")
@@ -222,10 +222,20 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = False  # su Windows lascerebbe aprire due Aurum sulla stessa porta: segnali doppi
+
+
 def serve(cfg, open_browser=True):
-    threading.Thread(target=worker, args=(cfg,), daemon=True).start()
-    srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     url = f"http://127.0.0.1:{PORT}"
+    try:  # prima la porta, poi il ciclo di analisi: un secondo avvio non deve analizzare ne' inviare nulla
+        srv = Server(("127.0.0.1", PORT), Handler)
+    except OSError:
+        print(f"Aurum e' gia' aperto (porta {PORT} occupata): apro {url}")
+        if open_browser:
+            webbrowser.open(url)
+        return
+    threading.Thread(target=worker, args=(cfg,), daemon=True).start()
     print(f"Aurum e' aperto su {url} (chiudi questa finestra per fermarlo)")
     if open_browser:
         threading.Timer(1, webbrowser.open, (url,)).start()

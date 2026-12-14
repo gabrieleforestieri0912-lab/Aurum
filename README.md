@@ -8,7 +8,8 @@
 > from MetaTrader 5, combines technical, macro and news modules (with Claude classifying the
 > headlines), and sends signals with entry, stop, targets and lot size to Telegram. It never
 > places orders. It includes a local web dashboard, backtesting and walk-forward testing.
-> Windows only: `pip install -r requirements.txt`, then `python gui.py`. It is for study only
+> Windows reads prices from MetaTrader 5; on macOS (where the MetaTrader5 Python package does not
+> exist) prices come from Twelve Data. `pip install -r requirements.txt`, then `python gui.py`. It is for study only
 > and is not financial advice.
 
 ## Interfaccia grafica
@@ -94,6 +95,50 @@ cd Aurum
    ```
 4. Copia `.env.example` in `.env` e metti le chiavi (tutte gratuite tranne Claude, che costa
    pochi centesimi per ciclo di notizie). Per Claude puoi anche usare `ant auth login` invece della chiave.
+
+## Installazione (Mac)
+
+Su Mac la libreria Python di MetaTrader 5 non esiste: Aurum prende i prezzi da **Twelve Data**
+(chiave gratuita) e tutto il resto funziona uguale: interfaccia, punteggio, segnali, Telegram, report,
+backtest. Gli ordini li inserisci tu in MetaTrader 5 per Mac, come su Windows.
+
+Requisiti: **macOS** con **Python 3.10+** (da python.org, oppure `brew install python`) e Git.
+
+```bash
+git clone https://github.com/gabrieleforestieri0912-lab/Aurum.git
+cd Aurum
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+1. Prendi una chiave gratuita su [twelvedata.com](https://twelvedata.com/pricing) e mettila in
+   `TWELVEDATA_API_KEY` nel file `.env`.
+2. Metti il tuo capitale in dollari in `CAPITALE_CONTO` (serve per calcolare i lotti: senza MT5 Aurum
+   non può leggerlo dal conto).
+3. Le altre chiavi (FRED, Finnhub, Claude, Telegram) come su Windows.
+4. Avvio: doppio clic su **Avvia Aurum.command** nel Finder. La prima volta macOS può bloccarlo:
+   clic destro → *Apri* → *Apri*. In alternativa, dal Terminale: `python gui.py` con `.venv` attivo.
+   In alto nell'interfaccia compare "Prezzi online da Twelve Data (senza MetaTrader 5)".
+
+Differenze rispetto a Windows con MetaTrader 5:
+
+| | Windows con MT5 | Mac (Twelve Data) |
+| --- | --- | --- |
+| Prezzo | quello del tuo broker, dal vivo | chiusura dell'ultima candela M15 (fino a 15 minuti di ritardo); i segnali nascono comunque alla chiusura della M15 |
+| Spread | reale | fisso: 0,30 USD sull'oro, 1,2 pip sul Forex |
+| Capitale per i lotti | letto dal conto | `CAPITALE_CONTO` nel `.env`, in dollari |
+| Segnali aperti seguiti su | candele M1 | candele M15 |
+| Indice del dollaro (DXY) | calcolato dalle 6 coppie del broker | non usato, per restare nel limite gratuito; resta il tasso reale |
+| Candela giornaliera | come la chiude il broker | 00:00-24:00 UTC |
+
+Il piano gratuito di Twelve Data permette 800 richieste al giorno e 8 al minuto: Aurum scarica un
+timeframe solo quando si chiude una candela nuova, circa 127 richieste al giorno per simbolo, quindi
+4 simboli stanno nel limite. Il prezzo di Twelve Data può differire di qualche decimo da quello del
+tuo broker: prima di entrare controlla il prezzo in MT5.
+
+Su Windows puoi usare la stessa modalità mettendo `FONTE_DATI=online` nel `.env`.
 
 ## Avvio
 

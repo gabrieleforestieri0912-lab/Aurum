@@ -30,3 +30,15 @@ def test_report_mixed_date_formats_and_comparison(tmp_path, monkeypatch):
     db.commit()
     page = gui.report("2026-11")
     assert "2 operazioni chiuse" in page and "Sola parte tecnica" in page
+
+
+def test_second_aurum_does_not_start(monkeypatch):
+    monkeypatch.setattr(gui, "PORT", 8799)
+    first = gui.Server(("127.0.0.1", 8799), gui.Handler)
+    started = []
+    monkeypatch.setattr(gui, "worker", lambda cfg: started.append(cfg))
+    try:
+        gui.serve({}, open_browser=False)  # porta occupata: deve tornare subito, senza ciclo di analisi
+    finally:
+        first.server_close()
+    assert started == []

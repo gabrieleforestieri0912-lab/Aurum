@@ -139,6 +139,8 @@ def _find_symbol(base):
 
 def dxy_series(offset):
     """DXY giornaliero calcolato con la formula ICE dalle 6 coppie del broker (None se ne manca una)."""
+    if mt.online():
+        return None  # 6 coppie in piu' supererebbero il limite gratuito di Twelve Data; resta il tasso reale
     def build():
         closes = {}
         for pair in macro.DXY_W:

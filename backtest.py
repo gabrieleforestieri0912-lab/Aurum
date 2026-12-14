@@ -280,7 +280,10 @@ def main():
     sym = args.symbol.upper()
 
     print(f"Carico lo storico M15 di {sym}...")
-    if args.online:
+    import data_mt5
+    from dotenv import load_dotenv
+    load_dotenv()  # FONTE_DATI e le chiavi stanno nel .env
+    if args.online or (not args.csv and data_mt5.online()):  # senza MT5 (Mac) lo storico arriva online
         import data_online
         from dotenv import load_dotenv
         load_dotenv()

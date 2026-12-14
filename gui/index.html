@@ -64,6 +64,8 @@ svg.bilancia { width: 100%; height: auto; display: block; overflow: visible; }
 .barra::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--nebbia); }
 .barra i { position: absolute; top: 0; bottom: 0; }
 .modulo .v { text-align: right; }
+.modulo .dett { grid-column: 1 / -1; margin: -.25rem 0 .35rem; padding: 0; list-style: none;
+                color: var(--nebbia); font-size: .85rem; line-height: 1.4; }
 
 .grafico { min-height: 460px; border: 1px solid var(--filo); }
 .grafico iframe { width: 100%; height: 100%; min-height: 460px; border: 0; display: block; }
@@ -153,7 +155,7 @@ footer { color: var(--nebbia); font-size: .85rem; padding: 0 2rem 2rem; max-widt
 
   <section>
     <h2>Le notizie e la macro aiutano?</h2>
-    <p class="quiet" style="max-width:70ch;margin-top:0">Per ogni segnale Aurum registra anche cosa avrebbe fatto la sola parte tecnica, senza inviarlo, e lo segue con le stesse regole. Il confronto dice se macro, notizie e COT migliorano i risultati.</p>
+    <p class="quiet" style="max-width:70ch;margin-top:0">Per ogni segnale Aurum registra anche cosa avrebbe fatto la sola parte tecnica, senza inviarlo, e lo segue con le stesse regole. Il confronto dice se i dati che la parte tecnica non vede migliorano i risultati: Treasury a 2 anni e bilancio della Fed (FRED), indice del dollaro DXY e tasso reale a 10 anni, posizioni dei Managed Money sull'oro (COT della CFTC) e titoli delle notizie di Finnhub valutati da Claude.</p>
     <div class="scorre" id="confronto"></div>
   </section>
 
@@ -227,10 +229,14 @@ function fuoco(rep, soglia) {
 
   $("f-moduli").innerHTML = Object.entries(rep.scores).map(([k, v]) => {
     const w = v == null ? 0 : Math.abs(v) / 2, left = v < 0 ? 50 - w : 50;
+    // i dati specifici che hanno dato il punteggio (Treasury, DXY, COT, titoli delle notizie...)
+    const dett = k === "structure" ? ["D1", "H4", "H1"].map(tf => `${tf}: ${(rep.reasons[tf] || []).join(", ")}`)
+                                   : (rep.reasons[k] || []);
     return `<div class="modulo"><span>${NOMI[k] || k}</span>
       <span class="barra" role="img" aria-label="${NOMI[k] || k}: ${v == null ? "dati non disponibili" : segno(v)}">
         <i style="left:${left}%;width:${w}%;background:var(${v < 0 ? "--giu" : "--su"})"></i></span>
-      <span class="v ${v > 0 ? "su" : v < 0 ? "giu" : "quiet"}">${v == null ? "n.d." : segno(v)}</span></div>`;
+      <span class="v ${v > 0 ? "su" : v < 0 ? "giu" : "quiet"}">${v == null ? "n.d." : segno(v)}</span>
+      ${dett.length ? `<ul class="dett">${dett.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`;
   }).join("");
 
   const ev = rep.events || [];
@@ -305,7 +311,7 @@ function tabelle(d) {
 function disegna() {
   const d = dati;
   $("punto").className = "punto" + (d.mt5.ok ? " ok" : "");
-  $("mt5").textContent = d.mt5.ok ? "MetaTrader 5 collegato" : "MetaTrader 5 non collegato";
+  $("mt5").textContent = d.mt5.ok ? d.mt5.msg : "Prezzi non disponibili";
   $("avviso").hidden = d.mt5.ok;
   $("avviso").textContent = d.mt5.ok ? "" : `${d.mt5.msg} Aurum riprova da solo ogni 30 secondi.`;
   $("ora").textContent = d.aggiornato ? "Analisi delle " + new Date(d.aggiornato).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) : "";
