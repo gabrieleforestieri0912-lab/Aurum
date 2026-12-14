@@ -22,6 +22,12 @@ Cosa mostra: punteggio e previsione per ogni simbolo, segnale attivo con entrata
 grafico TradingView, risultati dei segnali chiusi in R, storico dei segnali, verifica sullo storico.
 Pulsanti: aggiorna ora, pausa/ripresa dei segnali, report del mese (si stampa o salva in PDF dal browser).
 
+**Le notizie e la macro aiutano?** Per ogni analisi Aurum registra anche il segnale che avrebbe dato la
+sola parte tecnica (tabella `ombra` in `trading.db`), con le stesse regole: calendario, spread, limiti di
+perdita, massimo 3 al giorno, uno solo alla volta. Non viene mai inviato, ma viene seguito fino a TP o
+stop. L'interfaccia e il report mensile confrontano i due tipi in R per operazione; il verdetto arriva
+dopo almeno 30 operazioni chiuse per tipo.
+
 ### Collegare MetaTrader 5
 
 1. Installa MetaTrader 5 dal sito del tuo broker su questo stesso PC e accedi al conto (prima un demo).

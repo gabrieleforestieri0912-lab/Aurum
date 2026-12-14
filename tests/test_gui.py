@@ -19,3 +19,14 @@ def test_report_with_and_without_trades(tmp_path, monkeypatch):
     db.commit()
     page = gui.report("2026-11")
     assert "TP2 preso" in page and "+3,00 R" in page and "Compra" in page
+
+
+def test_report_mixed_date_formats_and_comparison(tmp_path, monkeypatch):
+    monkeypatch.setattr(storage, "DB", str(tmp_path / "t.db"))
+    db = storage.conn()
+    for i, closed in enumerate(("2026-11-03T15:00:00+00:00", "2026-11-04T15:00:00.123456+00:00")):
+        db.execute("insert into signals values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                   (f"x{i}", closed, "XAUUSD", "BUY", "stopped", 1, 0.9, 1.2, 1.4, 0.1, "", closed, -1.0, "{}"))
+    db.commit()
+    page = gui.report("2026-11")
+    assert "2 operazioni chiuse" in page and "Sola parte tecnica" in page

@@ -65,10 +65,35 @@ def worker(cfg):
             WAKE.clear()
 
 
-def closed_trades(db, since=""):
-    rows = db.execute("select symbol, direction, created_utc, closed_utc, result_r, status from signals "
+def closed_trades(db, since="", table="signals"):
+    assert table in storage.TABLES
+    rows = db.execute(f"select symbol, direction, created_utc, closed_utc, result_r, status from {table} "
                       "where closed_utc is not null and closed_utc >= ? order by closed_utc", (since,)).fetchall()
     return [dict(r) for r in rows]
+
+
+MIN_CONFRONTO = 30  # sotto le 30 operazioni per tipo la differenza e' quasi solo caso
+
+
+def summary(trades):
+    R = [t["result_r"] or 0 for t in trades]
+    n = len(R)
+    return {"operazioni": n, "totale_R": round(sum(R), 2), "win_rate": round(100 * sum(x > 0 for x in R) / n) if n else None,
+            "r_medio": round(sum(R) / n, 3) if n else None}
+
+
+def confronto(real, shadow):
+    """Punteggio completo (segnali inviati) contro sola parte tecnica (segnali ombra), stesse regole."""
+    a, b = summary(real), summary(shadow)
+    if min(a["operazioni"], b["operazioni"]) < MIN_CONFRONTO:
+        text = (f"Servono almeno {MIN_CONFRONTO} operazioni chiuse per tipo per un confronto affidabile: "
+                f"ora {a['operazioni']} con il punteggio completo e {b['operazioni']} con la sola parte tecnica.")
+    else:
+        d = a["r_medio"] - b["r_medio"]
+        text = (f"Il punteggio completo rende {d:+.2f} R per operazione rispetto alla sola parte tecnica: ".replace(".", ",", 1)
+                + ("macro, notizie e COT stanno aggiungendo valore." if d > 0 else
+                   "macro, notizie e COT non stanno aggiungendo valore; conviene ridurne il peso in config.yaml."))
+    return {"completo": a, "tecnica": b, "verdetto": text}
 
 
 def status():
@@ -78,6 +103,7 @@ def status():
             "select id, created_utc, symbol, direction, status, entry, stop_loss, tp1, tp2, lots, result_r "
             "from signals order by created_utc desc limit 40")]
         trades = closed_trades(db)
+        shadow = closed_trades(db, table="ombra")
     finally:
         db.close()
     params = []
@@ -86,7 +112,8 @@ def status():
         d.pop("ml", None)
         params.append(d)
     return clean({"pausa": main.PAUSE.exists(), "mt5": STATE["mt5"], "aggiornato": STATE["updated"],
-                  "simboli": STATE["reps"], "segnali": signals, "chiusi": trades, "backtest": params})
+                  "simboli": STATE["reps"], "segnali": signals, "chiusi": trades, "backtest": params,
+                  "confronto": confronto(trades, shadow)})
 
 
 def fmt_r(v):
@@ -100,12 +127,13 @@ def report(month):
     db = storage.conn()
     try:
         tr = [t for t in closed_trades(db, start.isoformat()) if t["closed_utc"] < end.isoformat()]
+        sh = [t for t in closed_trades(db, start.isoformat(), "ombra") if t["closed_utc"] < end.isoformat()]
         sent = db.execute("select count(*) from signals where created_utc >= ? and created_utc < ?",
                           (start.isoformat(), end.isoformat())).fetchone()[0]
     finally:
         db.close()
     df = pd.DataFrame(tr)
-    s = backtest.stats(df.rename(columns={"result_r": "R"}).assign(time=pd.to_datetime(df.closed_utc))) if tr else {}
+    s = backtest.stats(df.rename(columns={"result_r": "R"}).assign(time=pd.to_datetime(df.closed_utc, format="ISO8601"))) if tr else {}
     esiti = {"stopped": "stop", "tp2_hit": "TP2 preso", "tp1_hit": "TP1 preso", "breakeven": "pareggio", "expired": "scaduto"}
     rows = "".join(f"<tr><td>{t['closed_utc'][8:10]}/{t['closed_utc'][5:7]}</td><td>{t['symbol']}</td>"
                    f"<td>{'Compra' if t['direction'] == 'BUY' else 'Vendi'}</td>"
@@ -133,10 +161,22 @@ td,th{{text-align:left;padding:.35rem .5rem;border-bottom:1px solid #d5d2c8}}th{
 <button onclick="print()">Stampa o salva in PDF</button>
 <h2>Operazioni chiuse</h2><table><tr><th>Chiusa il</th><th>Simbolo</th><th>Direzione</th><th>Esito</th><th class=n>Risultato</th></tr>
 {rows or '<tr><td colspan=5>Nessuna</td></tr>'}</table>
+<h2>Punteggio completo contro sola parte tecnica</h2>{tabella_confronto(confronto(tr, sh))}
 <h2>Verifica sullo storico (walk-forward fuori campione)</h2><table><tr><th>Simbolo</th><th>Periodo</th>
 <th class=n>Operazioni</th><th class=n>Profit factor</th><th class=n>Risultato</th><th>Parametri tarati</th></tr>{''.join(bt)}</table>
 <p class=note>1 R = la perdita se il prezzo colpisce lo stop loss. Risultati passati e backtest non garantiscono
 risultati futuri. Aurum produce segnali da valutare: non apre ordini e non e' consulenza finanziaria.</p></html>"""
+
+
+def tabella_confronto(c):
+    cell = lambda v, f: "–" if v is None else f(v)
+    row = lambda name, s: (f"<tr><td>{name}</td><td class=n>{s['operazioni']}</td>"
+                           f"<td class=n>{cell(s['win_rate'], lambda v: f'{v}%')}</td>"
+                           f"<td class=n>{cell(s['r_medio'], lambda v: fmt_r(v))}</td><td class=n>{fmt_r(s['totale_R'])}</td></tr>")
+    return (f"<table><tr><th>Segnali</th><th class=n>Operazioni chiuse</th><th class=n>Vinte</th>"
+            f"<th class=n>Media per operazione</th><th class=n>Totale</th></tr>"
+            f"{row('Punteggio completo (inviati)', c['completo'])}{row('Sola parte tecnica (non inviati)', c['tecnica'])}"
+            f"</table><p>{html.escape(c['verdetto'])}</p>")
 
 
 class Handler(BaseHTTPRequestHandler):

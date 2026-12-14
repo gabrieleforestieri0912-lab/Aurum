@@ -211,86 +211,94 @@ def analyze(symbol, cfg, db, now=None):
                atr=atr_v, events=macro.upcoming_events(symbol, now))
     rep["bias"] = "rialzista" if total > 10 else "ribassista" if total < -10 else "neutro"
 
-    def no(reason):
-        rep["no_signal"] = reason
-        return rep
-
-    # condizioni della sezione 7.2
-    direction, why_not = entry_gate(total, trigger, bool(trig_why), tf_scores["H4"], reversal, cfg)
-    if not direction:
-        return no(why_not)
-    dsign = 1 if direction == "BUY" else -1
-    ev = macro.calendar_block(symbol, now, cfg["calendar"]["block_minutes_before"], cfg["calendar"]["block_minutes_after"])
-    if ev:
-        return no(f"evento ad alto impatto: {ev}")
     spread = tick.ask - tick.bid
-    if spread > r["max_spread_atr"] * atr_v:
-        return no(f"spread {spread:.2f} troppo alto rispetto all'ATR {atr_v:.2f}")
-    day = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    if storage.realized_r_since(db, day.isoformat()) <= -r["max_daily_loss_r"]:
-        return no("limite di perdita giornaliero raggiunto")
-    if storage.realized_r_since(db, (day - timedelta(days=day.weekday())).isoformat()) <= -r["max_weekly_loss_r"]:
-        return no("limite di perdita settimanale raggiunto")
-    today = storage.signals_since(db, day.isoformat())
-    if len(today) >= r["max_signals_per_day"]:
-        return no("numero massimo di segnali giornalieri raggiunto")
-    gap = (now - timedelta(minutes=r["min_minutes_between_same_direction"])).isoformat()
-    if any(s["symbol"] == symbol and s["direction"] == direction and
-           (s["status"] in ("active", "tp1_hit") or s["created_utc"] >= gap) for s in storage.signals_since(db, "")):
-        return no("segnale gia' aperto o troppo vicino nella stessa direzione")
-
-    # entrata, SL, TP
     digits = info.digits
-    trade, why_not = build_trade(direction, tick.bid, tick.ask, atr_v, trig_st, r, info.point, digits)
-    if not trade:
-        return no(why_not)
-    entry, sl, tps, ref = trade["entry"], trade["stop_loss"], trade["take_profits"], trade["ref"]
-    err = validate(direction, entry, sl, tps, r["min_rr"], info.trade_stops_level * info.point, spread)
-    if err:
-        return no(err)
-    prob = None
-    if model:  # stesse caratteristiche usate in allenamento (backtest.simulate)
-        hour = now.hour  # ora di chiusura dell'ultima M15, come nel backtest
-        prob = ml.predict(model, ml.features(technical_total(structure, trigger, cfg), structure, trigger,
-                                             tf_scores["H4"], reversal, atr_v, entry, abs(entry - sl), hour, dsign))
-        if prob < cfg["backtest"]["ml"]["min_prob"]:
-            return no(f"filtro ML: probabilita' stimata di guadagno {prob:.0%}")
-    eq = mt.equity()
-    lots = lot_size(eq * r["risk_pct"] / 100, abs(entry - sl), info.trade_tick_size, info.trade_tick_value,
-                    info.volume_min, info.volume_step, info.volume_max) if eq else None
-    why = [*rep["reasons"]["trigger"], *rep["reasons"]["H4"][:1]]
-    why += [x for k in ("macro", "dollar_yields", "news", "cot") for x in rep["reasons"][k][:1]
-            if scores[k] is not None and np.sign(scores[k]) == dsign]
-    rep["signal"] = {
-        "id": f"{now:%Y-%m-%dT%H:%M:%SZ}-{symbol}-{direction}",
-        "created_at_utc": now.isoformat(timespec="seconds"), "symbol": symbol, "direction": direction,
-        "order_type": "market", "entry": entry, "stop_loss": sl, "take_profits": tps,
-        "risk_reward": r["tp_rr"],
-        "confidence": round(prob if prob is not None else min(0.95, 0.5 + abs(total) / 200), 2),
-        "ml_probability": None if prob is None else round(prob, 3),
-        "valid_until_utc": (now + timedelta(hours=r["signal_valid_hours"])).isoformat(timespec="seconds"),
-        "invalidation": {"timeframe": tcfg["trigger_tf"], "condition": "close_below" if dsign > 0 else "close_above",
-                         "price": round(ref, digits)},
-        "scores": rep["scores"], "reasons": why, "lots": lots, "status": "active", "digits": digits,
-    }
+    calendar = {}  # il calendario si legge una volta sola, serve a entrambi i segnali
+
+    def plan(score, table):
+        """Condizioni della sezione 7.2, identiche per il segnale vero (punteggio completo, table=signals)
+        e per quello ombra (sola parte tecnica, table=ombra): cosi' il confronto misura solo il punteggio."""
+        direction, why_not = entry_gate(score, trigger, bool(trig_why), tf_scores["H4"], reversal, cfg)
+        if not direction:
+            return None, why_not
+        dsign = 1 if direction == "BUY" else -1
+        if "ev" not in calendar:
+            calendar["ev"] = macro.calendar_block(symbol, now, cfg["calendar"]["block_minutes_before"],
+                                                  cfg["calendar"]["block_minutes_after"])
+        if calendar["ev"]:
+            return None, f"evento ad alto impatto: {calendar['ev']}"
+        if spread > r["max_spread_atr"] * atr_v:
+            return None, f"spread {spread:.2f} troppo alto rispetto all'ATR {atr_v:.2f}"
+        day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        if storage.realized_r_since(db, day.isoformat(), table) <= -r["max_daily_loss_r"]:
+            return None, "limite di perdita giornaliero raggiunto"
+        if storage.realized_r_since(db, (day - timedelta(days=day.weekday())).isoformat(), table) <= -r["max_weekly_loss_r"]:
+            return None, "limite di perdita settimanale raggiunto"
+        if len(storage.signals_since(db, day.isoformat(), table)) >= r["max_signals_per_day"]:
+            return None, "numero massimo di segnali giornalieri raggiunto"
+        gap = (now - timedelta(minutes=r["min_minutes_between_same_direction"])).isoformat()
+        if any(s["symbol"] == symbol and s["direction"] == direction and
+               (s["status"] in ("active", "tp1_hit") or s["created_utc"] >= gap) for s in storage.signals_since(db, "", table)):
+            return None, "segnale gia' aperto o troppo vicino nella stessa direzione"
+
+        # entrata, SL, TP
+        trade, why_not = build_trade(direction, tick.bid, tick.ask, atr_v, trig_st, r, info.point, digits)
+        if not trade:
+            return None, why_not
+        entry, sl, tps, ref = trade["entry"], trade["stop_loss"], trade["take_profits"], trade["ref"]
+        err = validate(direction, entry, sl, tps, r["min_rr"], info.trade_stops_level * info.point, spread)
+        if err:
+            return None, err
+        prob = None
+        if model:  # stesse caratteristiche usate in allenamento (backtest.simulate)
+            hour = now.hour  # ora di chiusura dell'ultima M15, come nel backtest
+            prob = ml.predict(model, ml.features(technical_total(structure, trigger, cfg), structure, trigger,
+                                                 tf_scores["H4"], reversal, atr_v, entry, abs(entry - sl), hour, dsign))
+            if prob < cfg["backtest"]["ml"]["min_prob"]:
+                return None, f"filtro ML: probabilita' stimata di guadagno {prob:.0%}"
+        eq = mt.equity()
+        lots = lot_size(eq * r["risk_pct"] / 100, abs(entry - sl), info.trade_tick_size, info.trade_tick_value,
+                        info.volume_min, info.volume_step, info.volume_max) if eq else None
+        why = [*rep["reasons"]["trigger"], *rep["reasons"]["H4"][:1]]
+        why += [x for k in ("macro", "dollar_yields", "news", "cot") for x in rep["reasons"][k][:1]
+                if table == "signals" and scores[k] is not None and np.sign(scores[k]) == dsign]
+        return {
+            "id": f"{now:%Y-%m-%dT%H:%M:%SZ}-{symbol}-{direction}" + ("-tecnico" if table == "ombra" else ""),
+            "created_at_utc": now.isoformat(timespec="seconds"), "symbol": symbol, "direction": direction,
+            "order_type": "market", "entry": entry, "stop_loss": sl, "take_profits": tps,
+            "risk_reward": r["tp_rr"], "score": round(score, 1),
+            "confidence": round(prob if prob is not None else min(0.95, 0.5 + abs(score) / 200), 2),
+            "ml_probability": None if prob is None else round(prob, 3),
+            "valid_until_utc": (now + timedelta(hours=r["signal_valid_hours"])).isoformat(timespec="seconds"),
+            "invalidation": {"timeframe": tcfg["trigger_tf"], "condition": "close_below" if dsign > 0 else "close_above",
+                             "price": round(ref, digits)},
+            "scores": rep["scores"], "reasons": why, "lots": lots, "status": "active", "digits": digits,
+        }, None
+
+    rep["signal"], rep["no_signal"] = plan(total, "signals")
+    rep["shadow"], _ = plan(technical_total(structure, trigger, cfg), "ombra")
     return rep
 
 
 def track(db, cfg, notify):
-    """Aggiorna i segnali aperti con le candele M1 (sezione 11.2: TP raggiunto, SL colpito)."""
-    for s in storage.open_signals(db):
-        try:
-            off = mt.server_offset(cfg["broker_utc_offset_hours"], s["symbol"])
-            bars = mt.candles_since(s["symbol"], "M1", datetime.fromisoformat(s["created_utc"]), off)
-            point = mt.symbol_info(s["symbol"]).point
-        except Exception as e:
-            log.warning("Tracking %s non riuscito: %s", s["id"], e)
-            continue
-        if "spread" in bars:
-            bars["spread_price"] = bars.spread * point
-        status, res, _ = evaluate_path(dict(s), bars, cfg["risk"]["tp_rr"])
-        if status != s["status"]:
+    """Aggiorna i segnali aperti con le candele M1 (sezione 11.2: TP raggiunto, SL colpito).
+    Segue anche i segnali ombra, con le stesse regole, ma senza notifiche."""
+    for table in storage.TABLES:
+        for s in storage.open_signals(db, table):
+            try:
+                off = mt.server_offset(cfg["broker_utc_offset_hours"], s["symbol"])
+                bars = mt.candles_since(s["symbol"], "M1", datetime.fromisoformat(s["created_utc"]), off)
+                point = mt.symbol_info(s["symbol"]).point
+            except Exception as e:
+                log.warning("Tracking %s non riuscito: %s", s["id"], e)
+                continue
+            if "spread" in bars:
+                bars["spread_price"] = bars.spread * point
+            status, res, _ = evaluate_path(dict(s), bars, cfg["risk"]["tp_rr"])
+            if status == s["status"]:
+                continue
             final = status in ("stopped", "tp2_hit")
-            storage.set_status(db, s["id"], status, result_r=res if final else None, final=final)
-            label = {"tp1_hit": "TP1 raggiunto (SL a break-even)", "tp2_hit": "TP2 raggiunto", "stopped": "chiuso dallo SL"}
-            notify(f"{s['symbol']} {s['direction']}: {label[status]}" + (f" — risultato {res:+.1f}R" if final else ""))
+            storage.set_status(db, s["id"], status, result_r=res if final else None, final=final, table=table)
+            if table == "signals":
+                label = {"tp1_hit": "TP1 raggiunto (SL a break-even)", "tp2_hit": "TP2 raggiunto", "stopped": "chiuso dallo SL"}
+                notify(f"{s['symbol']} {s['direction']}: {label[status]}" + (f" — risultato {res:+.1f}R" if final else ""))

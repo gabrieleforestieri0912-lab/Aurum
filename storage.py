@@ -6,6 +6,8 @@ import sqlite3
 from datetime import datetime, timezone
 
 DB = "trading.db"
+# signals = segnali inviati (punteggio completo); ombra = cosa avrebbe fatto la sola parte tecnica, mai inviati
+TABLES = ("signals", "ombra")
 
 SCHEMA = """
 create table if not exists news (
@@ -13,6 +15,10 @@ create table if not exists news (
   tema text, impatto_oro text, impatto_usd text, importanza int, durata_stimata text,
   confidenza real, motivo text);
 create table if not exists signals (
+  id text primary key, created_utc text, symbol text, direction text, status text,
+  entry real, stop_loss real, tp1 real, tp2 real, lots real, valid_until_utc text,
+  closed_utc text, result_r real, data text);
+create table if not exists ombra (
   id text primary key, created_utc text, symbol text, direction text, status text,
   entry real, stop_loss real, tp1 real, tp2 real, lots real, valid_until_utc text,
   closed_utc text, result_r real, data text);
@@ -31,8 +37,9 @@ def conn(path=None):
     return c
 
 
-def save_signal(c, s):
-    c.execute("insert into signals values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
+def save_signal(c, s, table="signals"):
+    assert table in TABLES
+    c.execute(f"insert into {table} values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (
         s["id"], s["created_at_utc"], s["symbol"], s["direction"], s["status"], s["entry"], s["stop_loss"],
         s["take_profits"][0], s["take_profits"][-1], s.get("lots"), s["valid_until_utc"], None, None,
         json.dumps(s, ensure_ascii=False)))
@@ -40,26 +47,30 @@ def save_signal(c, s):
     c.commit()
 
 
-def set_status(c, sid, status, note="", result_r=None, final=False):
+def set_status(c, sid, status, note="", result_r=None, final=False, table="signals"):
+    assert table in TABLES
     t = now_iso()
-    c.execute("update signals set status=?, result_r=coalesce(?, result_r), closed_utc=? where id=?",
+    c.execute(f"update {table} set status=?, result_r=coalesce(?, result_r), closed_utc=? where id=?",
               (status, result_r, t if final else None, sid))
     c.execute("insert into signal_events values (?,?,?,?)", (sid, t, status, note))
     c.commit()
 
 
-def open_signals(c):
-    return c.execute("select * from signals where status in ('active','tp1_hit')").fetchall()
+def open_signals(c, table="signals"):
+    assert table in TABLES
+    return c.execute(f"select * from {table} where status in ('active','tp1_hit')").fetchall()
 
 
 def last_signal(c):
     return c.execute("select * from signals order by created_utc desc limit 1").fetchone()
 
 
-def signals_since(c, iso):
-    return c.execute("select * from signals where created_utc >= ?", (iso,)).fetchall()
+def signals_since(c, iso, table="signals"):
+    assert table in TABLES
+    return c.execute(f"select * from {table} where created_utc >= ?", (iso,)).fetchall()
 
 
-def realized_r_since(c, iso):
-    row = c.execute("select coalesce(sum(result_r),0) from signals where closed_utc >= ?", (iso,)).fetchone()
+def realized_r_since(c, iso, table="signals"):
+    assert table in TABLES
+    row = c.execute(f"select coalesce(sum(result_r),0) from {table} where closed_utc >= ?", (iso,)).fetchone()
     return row[0]

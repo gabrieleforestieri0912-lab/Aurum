@@ -152,6 +152,12 @@ footer { color: var(--nebbia); font-size: .85rem; padding: 0 2rem 2rem; max-widt
   </section>
 
   <section>
+    <h2>Le notizie e la macro aiutano?</h2>
+    <p class="quiet" style="max-width:70ch;margin-top:0">Per ogni segnale Aurum registra anche cosa avrebbe fatto la sola parte tecnica, senza inviarlo, e lo segue con le stesse regole. Il confronto dice se macro, notizie e COT migliorano i risultati.</p>
+    <div class="scorre" id="confronto"></div>
+  </section>
+
+  <section>
     <h2>Segnali inviati</h2>
     <div class="scorre" id="segnali"></div>
   </section>
@@ -267,6 +273,17 @@ function risultati(chiusi) {
     </svg><p class="quiet" style="margin:.4rem 0 0">${r(cum)} in totale su ${punti.length} segnali chiusi</p>`;
 }
 
+function confronto(c) {
+  const riga = (nome, s) => `<tr><td>${nome}</td><td class="n">${s.operazioni}</td>
+    <td class="n">${s.win_rate == null ? "–" : s.win_rate + "%"}</td>
+    <td class="n ${s.r_medio > 0 ? "su" : s.r_medio < 0 ? "giu" : ""}">${s.r_medio == null ? "–" : r(s.r_medio)}</td>
+    <td class="n ${s.totale_R > 0 ? "su" : s.totale_R < 0 ? "giu" : ""}">${r(s.totale_R)}</td></tr>`;
+  $("confronto").innerHTML = `<table><thead><tr><th>Segnali</th><th class="n">Operazioni chiuse</th><th class="n">Vinte</th>
+    <th class="n">Media per operazione</th><th class="n">Totale</th></tr></thead><tbody>
+    ${riga("Punteggio completo (inviati)", c.completo)}${riga("Sola parte tecnica (non inviati)", c.tecnica)}</tbody></table>
+    <p style="max-width:70ch">${esc(c.verdetto)}</p>`;
+}
+
 function tabelle(d) {
   const st = { active: "aperto", tp1_hit: "TP1 preso", tp2_hit: "TP2 preso", stopped: "stop", expired: "scaduto", breakeven: "pareggio" };
   $("segnali").innerHTML = d.segnali.length ? `<table><thead><tr><th>Creato</th><th>Simbolo</th><th>Direzione</th>
@@ -299,6 +316,7 @@ function disegna() {
   grafico(scelto);
   mercati(d.simboli);
   risultati(d.chiusi);
+  confronto(d.confronto);
   tabelle(d);
 }
 

@@ -72,6 +72,9 @@ def run_once(cfg, db, send=True):
             msg += f"\n\nCommento AI (Claude): {comment}"
         tg.send(msg)
         print("\n" + msg)
+    shadows = sorted((r["shadow"] for r in reps if r.get("shadow")), key=lambda s: abs(s["score"]), reverse=True)
+    if shadows and send:  # come per i segnali veri, si tiene solo il migliore; non viene inviato a nessuno
+        storage.save_signal(db, shadows[0], "ombra")
     if send:
         engine.track(db, cfg, tg.send)
     return reps
