@@ -27,6 +27,7 @@ import aggiorna
 import backtest
 import data_mt5 as mt
 import main
+import notifiche
 import settings
 import storage
 
@@ -73,8 +74,17 @@ def update_check(cfg):
         changed, msg = aggiorna.update()
         STATE["aggiornamento"] = msg
         log.info("Aggiornamento da GitHub: %s", msg)
+        notify_update(msg)
         return changed
     return check
+
+
+def notify_update(msg):
+    """Esito di un aggiornamento come notifica, solo se c'e' qualcosa da sapere."""
+    if msg.startswith("Aggiornato"):
+        notifiche.add("evento", "Aurum a" + msg[1:])  # "Aurum aggiornato alla versione ..."
+    elif msg.startswith(("Aggiornamento bloccato", "Aggiornamento non riuscito", "Ci sono commit locali")):
+        notifiche.add("avviso", msg)
 
 
 def worker(cfg, srv=None):
@@ -87,7 +97,7 @@ def worker(cfg, srv=None):
         try:
             mt.connect()
             STATE["mt5"] = {"ok": True, "msg": mt.source_name()}
-            main.loop(cfg, storage.conn(), on_reps, WAKE, stop)
+            main.loop(cfg, storage.conn(), on_reps, WAKE, stop, echo=False)
             RESTART.set()
             if srv:
                 srv.shutdown()
@@ -147,6 +157,7 @@ def status():
         params.append(d)
     return clean({"pausa": main.PAUSE.exists(), "mt5": STATE["mt5"], "aggiornato": STATE["updated"],
                   "versione": STATE["versione"], "aggiornamento": STATE["aggiornamento"],
+                  "avvio": notifiche.BOOT, "notifiche": notifiche.recent(),
                   "simboli": STATE["reps"], "segnali": signals, "chiusi": trades, "backtest": params,
                   "confronto": confronto(trades, shadow)})
 
@@ -271,8 +282,11 @@ def serve(cfg, open_browser=True):
         if open_browser:
             webbrowser.open(url)
         return 0
+    notify_update(STATE["aggiornamento"])
     threading.Thread(target=worker, args=(cfg, srv), daemon=True).start()
-    print(f"Aurum e' aperto su {url} (chiudi questa finestra per fermarlo)")
+    print(f"Aurum e' aperto su {url}")
+    print("Dati, segnali e avvisi sono nella pagina; il registro completo e' in sistema.log.")
+    print("Chiudi questa finestra per fermare Aurum.")
     if open_browser and not os.getenv("AURUM_RIAPERTO"):  # dopo un aggiornamento la pagina aperta si ricarica da sola
         threading.Timer(1, webbrowser.open, (url,)).start()
     srv.serve_forever()
@@ -286,6 +300,8 @@ def serve(cfg, open_browser=True):
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     load_dotenv()
+    # niente registro a video: tutto in sistema.log, avvisi ed errori anche come notifiche nella pagina
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-                        handlers=[logging.FileHandler("sistema.log", encoding="utf-8"), logging.StreamHandler()])
+                        handlers=[logging.FileHandler("sistema.log", encoding="utf-8"), notifiche.LogHandler()])
+    logging.captureWarnings(True)  # avvisi delle librerie (pandas...) nel registro, non a video
     sys.exit(serve(settings.load(HERE / "config.yaml")))

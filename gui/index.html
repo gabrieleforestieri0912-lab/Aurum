@@ -14,6 +14,7 @@
   --oro: #D4AF37;        /* solo per la lancetta e il simbolo scelto */
   --su: #7DB08F;
   --giu: #D9735E;
+  --ambra: #D9A55E;      /* avvisi */
   --font: Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
@@ -34,8 +35,42 @@ header { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; padding
 .stato { display: flex; align-items: center; gap: .5rem; color: var(--nebbia); }
 .punto { width: .6rem; height: .6rem; border-radius: 50%; background: var(--giu); }
 .punto.ok { background: var(--su); }
-#avviso { margin: 1rem 2rem 0; padding: .8rem 1rem; border-left: 3px solid var(--giu); background: var(--pannello); }
-#avviso[hidden] { display: none; }
+.punto.pausa { background: var(--ambra); }
+.conta { display: inline-block; min-width: 1.4em; margin-left: .35rem; padding: 0 .35em; border-radius: 1em;
+         background: var(--oro); color: var(--notte); font-size: .8rem; font-weight: 600; text-align: center; }
+.conta[hidden] { display: none; }
+
+/* notifiche a comparsa: spariscono da sole, lo storico resta nel pannello */
+.pila { position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 20; display: grid; gap: .6rem;
+        width: min(24rem, calc(100vw - 2.5rem)); }
+.toast { position: relative; padding: .75rem 2.4rem .8rem 1rem; background: var(--pannello);
+         border: 1px solid var(--filo); border-left: 3px solid var(--su); border-radius: 4px;
+         box-shadow: 0 8px 24px rgb(0 0 0 / .35); animation: entra .25s ease-out; transition: opacity .3s; }
+.toast.via { opacity: 0; }
+.toast p { margin: 0; }
+.tipo { color: var(--nebbia); font-size: .8rem; }
+.testo { white-space: pre-line; overflow-wrap: anywhere; }
+.avviso { border-left-color: var(--ambra); } .errore { border-left-color: var(--giu); }
+.chiudi { position: absolute; top: .35rem; right: .35rem; border: 0; padding: .15rem .5rem; font-size: 1.1rem;
+          line-height: 1; color: var(--nebbia); }
+.tutto { border: 0; padding: 0; margin-top: .3rem; color: var(--nebbia); text-decoration: underline; font-size: .85rem; }
+@keyframes entra { from { opacity: 0; transform: translateY(.5rem); } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; transition: none; } }
+
+.pannello { position: fixed; top: 0; right: 0; bottom: 0; z-index: 30; width: min(30rem, 100vw);
+            background: var(--notte); border-left: 1px solid var(--filo); display: flex; flex-direction: column; }
+.pannello[hidden] { display: none; }
+.pannello header { padding: 1rem 1.25rem; }
+.pannello h2 { margin: 0 auto 0 0; }
+.pannello ol { list-style: none; margin: 0; padding: 1rem 1.25rem 2rem; overflow-y: auto; display: grid; gap: .8rem; }
+.pannello li { padding: .6rem .9rem; background: var(--pannello); border-left: 3px solid var(--su); }
+.pannello li.avviso { border-left-color: var(--ambra); } .pannello li.errore { border-left-color: var(--giu); }
+.pannello li p { margin: 0; }
+
+.tecnica { margin-top: 1.4rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+           gap: .5rem 1.2rem; margin-bottom: 0; }
+.tecnica dt { color: var(--nebbia); font-size: .85rem; }
+.tecnica dd { margin: 0; }
 
 main { padding: 1.5rem 2rem 3rem; display: grid; gap: 2.5rem; max-width: 1400px; margin: 0 auto; }
 .alto { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 2rem; }
@@ -104,8 +139,13 @@ footer { color: var(--nebbia); font-size: .85rem; padding: 0 2rem 2rem; max-widt
   <button id="aggiorna" type="button">Aggiorna ora</button>
   <button id="pausa" type="button">Metti in pausa i segnali</button>
   <a class="btn" id="report" href="/report" target="_blank" rel="noopener">Apri il report del mese</a>
+  <button id="campanella" type="button" aria-expanded="false" aria-controls="pannello">Notifiche<span class="conta" id="nonlette" hidden></span></button>
 </header>
-<p id="avviso" hidden></p>
+<div class="pila" id="pila" role="status" aria-live="polite"></div>
+<aside class="pannello" id="pannello" aria-label="Notifiche" hidden>
+  <header><h2>Notifiche</h2><button id="p-chiudi" type="button">Chiudi</button></header>
+  <ol id="p-lista"></ol>
+</aside>
 
 <main>
   <section class="alto">
@@ -135,6 +175,7 @@ footer { color: var(--nebbia); font-size: .85rem; padding: 0 2rem 2rem; max-widt
       <p class="quiet" id="soglia" style="margin:.3rem 0 0"></p>
       <div id="f-segnale"></div>
       <div class="moduli" id="f-moduli"></div>
+      <dl class="tecnica" id="f-tecnica"></dl>
       <div id="f-eventi"></div>
     </div>
     <div class="grafico" id="grafico" aria-label="Grafico TradingView"></div>
@@ -177,6 +218,11 @@ footer { color: var(--nebbia); font-size: .85rem; padding: 0 2rem 2rem; max-widt
 const NOMI = { structure: "Struttura", trigger: "Trigger di entrata", dollar_yields: "Dollaro e tassi reali",
                macro: "Macro USA", news: "Notizie (AI)", cot: "Posizioni dei fondi" };
 const TV = { XAUUSD: "OANDA:XAUUSD", EURUSD: "FX:EURUSD", GBPUSD: "FX:GBPUSD", USDJPY: "FX:USDJPY" };
+const LIVELLI = { PDH: "Massimo di ieri", PDL: "Minimo di ieri", PWH: "Massimo sett. scorsa", PWL: "Minimo sett. scorsa",
+                  daily_open: "Apertura di oggi", weekly_open: "Apertura della settimana",
+                  asian_high: "Massimo sessione asiatica", asian_low: "Minimo sessione asiatica",
+                  pivot_R2: "Pivot R2", pivot_R1: "Pivot R1", pivot_P: "Pivot", pivot_S1: "Pivot S1", pivot_S2: "Pivot S2" };
+const TIPI = { evento: "Aurum", avviso: "Avviso", errore: "Errore" };
 let dati = null, scelto = "XAUUSD", graficoDi = null;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -196,11 +242,14 @@ function grafico(sym) {
 
 function fuoco(rep, soglia) {
   $("f-simbolo").textContent = rep.symbol;
-  if (rep.error) {
+  if (rep.error) {  // il motivo e' nelle notifiche, non fisso nella pagina
     $("f-prezzo").textContent = "";
     $("f-punteggio").textContent = "–";
-    $("f-previsione").textContent = "Analisi non riuscita: " + rep.error;
-    ["f-segnale", "f-moduli", "f-eventi"].forEach(i => $(i).innerHTML = "");
+    $("f-punteggio").className = "punteggio";
+    $("f-previsione").textContent = "Analisi non disponibile per ora: il motivo è nelle notifiche";
+    $("lancetta").style.transform = "translateX(300px)";
+    $("soglia").textContent = "";
+    ["f-segnale", "f-moduli", "f-tecnica", "f-eventi"].forEach(i => $(i).innerHTML = "");
     return;
   }
   const d = rep.signal?.digits ?? (rep.bid > 50 ? 2 : 5);
@@ -240,6 +289,15 @@ function fuoco(rep, soglia) {
       ${dett.length ? `<ul class="dett">${dett.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}</div>`;
   }).join("");
 
+  // gli stessi dati che prima uscivano nel terminale: prezzi, timeframe, volatilita', livelli chiave
+  const lv = rep.levels || {};
+  const voci = [["Bid / Ask", `${num(rep.bid, d)} / ${num(rep.ask, d)}`],
+                ["Spread", num(rep.ask - rep.bid, d)],
+                ["ATR M15", num(rep.atr, d)],
+                ...Object.entries(rep.tf_scores || {}).map(([tf, v]) => [`Struttura ${tf}`, segno(v)]),
+                ...Object.entries(LIVELLI).filter(([k]) => lv[k] != null).map(([k, nome]) => [nome, num(lv[k], d)])];
+  $("f-tecnica").innerHTML = voci.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("");
+
   const ev = rep.events || [];
   $("f-eventi").innerHTML = ev.length ? `<p class="quiet" style="margin:1.2rem 0 .3rem">Eventi ad alto impatto in arrivo</p>
     <ul style="margin:0;padding-left:1.1rem">${ev.slice(0, 4).map(e => `<li>${ora(e.time_utc)}: ${esc(e.country)} ${esc(e.title)}</li>`).join("")}</ul>` : "";
@@ -250,7 +308,7 @@ function mercati(reps) {
     <button type="button" class="mercato" aria-pressed="${rep.symbol === scelto}" data-s="${esc(rep.symbol)}">
       <span>${esc(rep.symbol)}</span>
       <span class="num ${rep.total > 10 ? "su" : rep.total < -10 ? "giu" : ""}">${rep.error ? "–" : segno(rep.total)}</span>
-      <span class="quiet">${rep.error ? "analisi non riuscita" : rep.signal ? (rep.signal.direction === "BUY" ? "Segnale: compra" : "Segnale: vendi") : rep.bias}</span>
+      <span class="quiet">${rep.error ? "non disponibile" : rep.signal ? (rep.signal.direction === "BUY" ? "Segnale: compra" : "Segnale: vendi") : rep.bias}</span>
     </button>`).join("") || `<p class="vuoto">La prima analisi arriva entro pochi minuti dal collegamento a MetaTrader 5.</p>`;
   document.querySelectorAll(".mercato").forEach(b => b.onclick = () => { scelto = b.dataset.s; disegna(); });
 }
@@ -311,15 +369,13 @@ function tabelle(d) {
 
 function disegna() {
   const d = dati;
-  $("punto").className = "punto" + (d.mt5.ok ? " ok" : "");
-  $("mt5").textContent = d.mt5.ok ? d.mt5.msg : "Prezzi non disponibili";
-  $("avviso").hidden = d.mt5.ok;
-  $("avviso").textContent = d.mt5.ok ? "" : `${d.mt5.msg} Aurum riprova da solo ogni 30 secondi.`;
+  // in alto solo lo stato in breve; il dettaglio di errori e pause arriva come notifica
+  $("punto").className = "punto" + (d.pausa ? " pausa" : d.mt5.ok ? " ok" : "");
+  $("mt5").textContent = (d.mt5.ok ? d.mt5.msg : "Prezzi non disponibili, Aurum riprova da solo") + (d.pausa ? " · segnali in pausa" : "");
   $("ora").textContent = d.aggiornato ? "Analisi delle " + new Date(d.aggiornato).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) : "";
   $("pausa").textContent = d.pausa ? "Riprendi i segnali" : "Metti in pausa i segnali";
   const agg = d.aggiornamento || "";
   $("versione").textContent = agg.includes(d.versione) ? agg : `Versione ${d.versione}.` + (agg ? ` ${agg}` : "");
-  if (d.pausa) { $("avviso").hidden = false; $("avviso").textContent = "Segnali in pausa: nessun nuovo segnale finché non premi Riprendi i segnali. Quelli aperti continuano a essere seguiti."; }
   const rep = d.simboli.find(x => x.symbol === scelto) || d.simboli[0];
   if (rep) { scelto = rep.symbol; fuoco(rep, rep.soglia || 35); }
   grafico(scelto);
@@ -329,6 +385,59 @@ function disegna() {
   tabelle(d);
 }
 
+// ---------------------------------------------------------------- notifiche
+let avvio = null, ultima = 0, nonLette = 0, offline = false;
+
+function toast(livello, testo) {
+  const el = document.createElement("div");
+  el.className = "toast " + livello;
+  const lungo = testo.length > 240;
+  el.innerHTML = `<p class="tipo">${TIPI[livello]}</p><p class="testo">${esc(lungo ? testo.slice(0, 240) + "…" : testo)}</p>
+    ${lungo ? `<button type="button" class="tutto">Leggi tutto</button>` : ""}
+    <button type="button" class="chiudi" aria-label="Chiudi la notifica">×</button>`;
+  const via = () => { el.classList.add("via"); setTimeout(() => el.remove(), 300); };
+  el.querySelector(".chiudi").onclick = via;
+  if (lungo) el.querySelector(".tutto").onclick = () => { via(); apriPannello(true); };
+  $("pila").append(el);
+  while ($("pila").children.length > 4) $("pila").firstElementChild.remove();
+  setTimeout(via, livello === "evento" ? 15000 : 8000);  // eventi (segnali, TP, stop) restano un po' di piu'
+}
+
+function notifiche(d) {
+  const lista = d.notifiche || [];
+  // prima lettura, o Aurum riaperto: a comparsa solo le notifiche degli ultimi 2 minuti, le altre nello storico
+  const nuove = d.avvio !== avvio ? lista.filter(n => Date.now() - new Date(n.ora) < 120000)
+                                  : lista.filter(n => n.id > ultima);
+  avvio = d.avvio;
+  ultima = Math.max(0, ...lista.map(n => n.id));
+  nuove.forEach(n => toast(n.livello, n.testo));
+  if ($("pannello").hidden) nonLette += nuove.length; else storico();
+  $("nonlette").hidden = !nonLette;
+  $("nonlette").textContent = nonLette;
+}
+
+function storico() {
+  const lista = (dati?.notifiche || []).slice().reverse();
+  $("p-lista").innerHTML = lista.length ? lista.map(n => `<li class="${n.livello}">
+      <p class="tipo">${ora(n.ora)} · ${TIPI[n.livello]}${n.volte > 1 ? ` · ${n.volte} volte, l'ultima il ${ora(n.ultima)}` : ""}</p>
+      <p class="testo">${esc(n.testo)}</p></li>`).join("")
+    : `<li class="vuoto" style="background:none;border:0">Nessuna notifica da quando Aurum è aperto. Qui arrivano segnali, TP e stop, briefing dell'AI ed eventuali errori.</li>`;
+}
+
+function apriPannello(aperto) {
+  $("pannello").hidden = !aperto;
+  $("campanella").setAttribute("aria-expanded", aperto);
+  if (!aperto) return $("campanella").focus();
+  nonLette = 0;
+  $("nonlette").hidden = true;
+  storico();
+  $("p-chiudi").focus();
+}
+$("campanella").onclick = () => apriPannello($("pannello").hidden);
+$("p-chiudi").onclick = () => apriPannello(false);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("pannello").hidden) apriPannello(false); });
+
+// ---------------------------------------------------------------- dati dal server
 let versione = null;
 async function carica(metodo = "GET", url = "/api/stato") {
   try {
@@ -337,14 +446,21 @@ async function carica(metodo = "GET", url = "/api/stato") {
     dati = await res.json();
     if (versione && dati.versione !== versione) return location.reload();  // Aurum si e' aggiornato: pagina nuova
     versione = dati.versione;
+    offline = false;
     disegna();
+    notifiche(dati);
   } catch (e) {
-    $("avviso").hidden = false;
-    $("avviso").textContent = "Aurum non risponde. Se si sta aggiornando torna da solo tra pochi secondi; altrimenti controlla che la finestra di Aurum sia ancora aperta.";
+    if (!offline) toast("errore", "Aurum non risponde. Se si sta aggiornando torna da solo tra pochi secondi; altrimenti controlla che la finestra di Aurum sia ancora aperta.");
+    offline = true;  // una notifica sola finche' non torna
   }
 }
 $("aggiorna").onclick = () => carica("POST", "/api/aggiorna");
-$("pausa").onclick = () => carica("POST", dati?.pausa ? "/api/riprendi" : "/api/pausa");
+$("pausa").onclick = async () => {
+  const pausa = !dati?.pausa;
+  await carica("POST", pausa ? "/api/pausa" : "/api/riprendi");
+  if (!offline) toast("evento", pausa ? "Segnali in pausa: nessun nuovo segnale finché non premi Riprendi i segnali. Quelli aperti continuano a essere seguiti."
+                                      : "Segnali ripartiti.");
+};
 $("report").href = "/report?mese=" + new Date().toISOString().slice(0, 7);
 grafico(scelto);
 carica();

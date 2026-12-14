@@ -80,7 +80,7 @@ def test_update_check_respects_settings(updates):
 def test_analysis_loop_ends_between_cycles_when_told_to(monkeypatch, tmp_path):
     runs = []
     monkeypatch.setattr(main, "PAUSE", tmp_path / "PAUSA")
-    monkeypatch.setattr(main, "run_once", lambda cfg, db: runs.append(1) or [])
+    monkeypatch.setattr(main, "run_once", lambda cfg, db, **k: runs.append(1) or [])
     monkeypatch.setattr(main, "handle_commands", lambda db, cfg: None)
     monkeypatch.setattr(main.tg, "send", lambda text: None)
     main.loop({"ai": {"enabled": False}, "loop_minutes": 5}, None, stop=lambda: True)
@@ -91,6 +91,6 @@ def test_new_version_closes_the_server_with_the_restart_code(updates, monkeypatc
     monkeypatch.setattr(gui, "PORT", 8798)
     monkeypatch.setattr(gui.mt, "connect", lambda: None)
     monkeypatch.setattr(gui.mt, "source_name", lambda: "prova")
-    monkeypatch.setattr(gui.main, "loop", lambda *a: None)  # il ciclo finisce = versione nuova scaricata
+    monkeypatch.setattr(gui.main, "loop", lambda *a, **k: None)  # il ciclo finisce = versione nuova scaricata
     monkeypatch.setattr(gui.storage, "conn", lambda: None)
     assert gui.serve({}, open_browser=False) == aggiorna.RESTART

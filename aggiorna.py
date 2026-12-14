@@ -93,14 +93,13 @@ def main():
     os.environ["AURUM_AVVIO"] = "1"  # gui.py: aggiornamenti anche mentre gira
     restarted = False
     while True:
+        # niente a video: l'esito arriva alla pagina di Aurum (in fondo, e come notifica se conta)
         if restarted:  # gui.py ha appena scaricato la versione nuova
             msg = f"Aggiornato alla versione {version()}"
         elif enabled():
-            print("Controllo gli aggiornamenti su GitHub...")
             msg = update()[1]
         else:
             msg = f"Versione {version()}, aggiornamento automatico spento in config.local.yaml"
-        print(msg)
         os.environ["AURUM_AGGIORNAMENTO"] = msg
         try:
             code = subprocess.call([sys.executable, str(HERE / "gui.py")], cwd=HERE)
@@ -108,7 +107,7 @@ def main():
             return 0
         if code != RESTART:
             return code
-        print("\nAurum si riapre con la versione nuova...\n")
+        print("Aurum si riapre con la versione nuova.")
         restarted = True
         os.environ["AURUM_RIAPERTO"] = "1"  # gui.py: la scheda del browser e' gia' aperta, non aprirne un'altra
 

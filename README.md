@@ -57,10 +57,20 @@ Doppio clic su **Avvia Aurum.bat** (oppure `python gui.py`): si apre il browser 
 http://127.0.0.1:8765. Aurum gira solo su questo computer: il server ascolta su 127.0.0.1 e non è
 raggiungibile da altri PC. Nella finestra nera resta acceso il ciclo di analisi (lo stesso di
 `python main.py`): chiuderla ferma Aurum. *Avvia Aurum* prima scarica gli aggiornamenti (vedi sopra).
+La finestra resta quasi vuota: dati, segnali e avvisi sono nella pagina, il registro completo è in
+`sistema.log`.
 
 Cosa mostra: punteggio e previsione per ogni simbolo, segnale attivo con entrata, stop, TP e lotti,
+dettagli tecnici (bid/ask, spread, ATR M15, struttura per timeframe, livelli chiave e pivot),
 grafico TradingView, risultati dei segnali chiusi in R, storico dei segnali, verifica sullo storico.
-Pulsanti: aggiorna ora, pausa/ripresa dei segnali, report del mese (si stampa o salva in PDF dal browser).
+Pulsanti: aggiorna ora, pausa/ripresa dei segnali, report del mese (si stampa o salva in PDF dal browser),
+notifiche.
+
+**Notifiche.** Gli stessi messaggi di Telegram (segnali con commento AI, TP e stop raggiunti, briefing)
+e gli errori (prezzi non disponibili, chiavi sbagliate, notizie non lette) compaiono in basso a destra
+e spariscono da soli dopo qualche secondo. Lo storico, con i testi completi, è nel pannello
+**Notifiche** in alto, con il numero di quelle nuove. Lo stesso errore si notifica al massimo una volta
+l'ora; nello storico si vede quante volte si è ripetuto. Senza Telegram configurato non si perde niente.
 
 **Le notizie e la macro aiutano?** Per ogni analisi Aurum registra anche il segnale che avrebbe dato la
 sola parte tecnica (tabella `ombra` in `trading.db`), con le stesse regole: calendario, spread, limiti di

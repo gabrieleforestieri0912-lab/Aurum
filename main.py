@@ -21,6 +21,7 @@ import aggiorna
 import data_mt5 as mt
 import engine
 import news_ai
+import notifiche
 import settings
 import storage
 import telegram_bot as tg
@@ -49,7 +50,14 @@ def report_text(rep):
     return "\n".join(lines)
 
 
-def run_once(cfg, db, send=True):
+def announce(text):
+    """Messaggio per chi usa Aurum: su Telegram (se configurato) e nelle notifiche dell'interfaccia."""
+    tg.send(text)
+    notifiche.add("evento", text)
+
+
+def run_once(cfg, db, send=True, echo=True):
+    """echo=False: niente report a video (l'interfaccia li mostra nella pagina)."""
     news_ai.update(db, cfg["news"], cfg["ai"])
     reps = []
     for sym in cfg["symbols"]:
@@ -57,8 +65,8 @@ def run_once(cfg, db, send=True):
             reps.append(engine.analyze(sym, cfg, db))
         except Exception as e:
             log.exception("Analisi %s fallita", sym)
-            reps.append({"symbol": sym, "error": str(e)})
-    for rep in reps:
+            reps.append({"symbol": sym, "error": notifiche.clean(e)})
+    for rep in reps if echo else ():
         print(report_text(rep))
     cands = sorted((r for r in reps if r.get("signal")), key=lambda r: abs(r["total"]), reverse=True)
     if cands and send:  # sezione 7.3: si invia solo il migliore
@@ -71,13 +79,14 @@ def run_once(cfg, db, send=True):
         comment = ai["enabled"] and ai_brief.safe(ai_brief.explain_signal, report_text(best), ai)
         if comment:
             msg += f"\n\nCommento AI: {comment}"
-        tg.send(msg)
-        print("\n" + msg)
+        announce(msg)
+        if echo:
+            print("\n" + msg)
     shadows = sorted((r["shadow"] for r in reps if r.get("shadow")), key=lambda s: abs(s["score"]), reverse=True)
     if shadows and send:  # come per i segnali veri, si tiene solo il migliore; non viene inviato a nessuno
         storage.save_signal(db, shadows[0], "ombra")
     if send:
-        engine.track(db, cfg, tg.send)
+        engine.track(db, cfg, announce)
     return reps
 
 
@@ -136,24 +145,25 @@ def main():
     loop(cfg, db)
 
 
-def loop(cfg, db, on_reps=None, wake=None, stop=None):
+def loop(cfg, db, on_reps=None, wake=None, stop=None, echo=True):
     """Ciclo continuo. on_reps riceve ogni analisi (per l'interfaccia); wake.set() forza un'analisi subito.
-    stop() viene chiamata alla fine di ogni ciclo: se vale True il ciclo finisce (riavvio dopo un aggiornamento)."""
+    stop() viene chiamata alla fine di ogni ciclo: se vale True il ciclo finisce (riavvio dopo un aggiornamento).
+    echo=False: niente report a video, come in run_once."""
     tg.send(f"Sistema avviato (versione {aggiorna.version()}). Comandi: /stato /ultimo /analisi [simbolo] /pausa /riprendi")
     last_brief = None
     while True:
         handle_commands(db, cfg)
         if PAUSE.exists():
-            engine.track(db, cfg, tg.send)  # i segnali aperti si seguono anche in pausa
+            engine.track(db, cfg, announce)  # i segnali aperti si seguono anche in pausa
         else:
-            reps = run_once(cfg, db)
+            reps = run_once(cfg, db, echo=echo)
             if on_reps:
                 on_reps(reps)
             now = datetime.now(timezone.utc)
             if cfg["ai"]["enabled"] and now.hour >= cfg["ai"]["briefing_hour_utc"] and last_brief != now.date():
                 text = briefing(cfg, db, reps)
                 if text:
-                    tg.send(f"Briefing AI del {now:%d/%m}\n\n{text}")
+                    announce(f"Briefing AI del {now:%d/%m}\n\n{text}")
                 last_brief = now.date()
         if stop and stop():
             return
