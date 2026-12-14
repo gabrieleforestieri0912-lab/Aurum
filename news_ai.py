@@ -124,7 +124,8 @@ def update(db, cfg, ai=None):
         return
     rated = {r["id"]: r for r in out if valid(r)}
     if len(rated) < len(out):
-        log.warning("Scartate %d valutazioni di notizie non valide", len(out) - len(rated))
+        # normale con i modelli gratuiti e non serve a chi usa Aurum: solo nel registro, non come notifica
+        log.info("Scartate %d valutazioni di notizie non valide", len(out) - len(rated))
     for i in new:
         r = rated.get(i["id"])
         if not r:
