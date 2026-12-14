@@ -236,7 +236,8 @@ def analyze(symbol, cfg, db, now=None):
             return None, "limite di perdita giornaliero raggiunto"
         if storage.realized_r_since(db, (day - timedelta(days=day.weekday())).isoformat(), table) <= -r["max_weekly_loss_r"]:
             return None, "limite di perdita settimanale raggiunto"
-        if len(storage.signals_since(db, day.isoformat(), table)) >= r["max_signals_per_day"]:
+        cap = r.get("max_signals_per_day")  # null in config.yaml = nessun limite
+        if cap and len(storage.signals_since(db, day.isoformat(), table)) >= cap:
             return None, "numero massimo di segnali giornalieri raggiunto"
         gap = (now - timedelta(minutes=r["min_minutes_between_same_direction"])).isoformat()
         if any(s["symbol"] == symbol and s["direction"] == direction and

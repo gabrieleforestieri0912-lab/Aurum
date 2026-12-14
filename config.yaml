@@ -43,7 +43,7 @@ risk:
   signal_valid_hours: 4 # scadenza del segnale
   max_daily_loss_r: 3.0 # stop segnali dopo -3R nella giornata (UTC)
   max_weekly_loss_r: 6.0
-  max_signals_per_day: 3
+  max_signals_per_day: null # nessun limite al numero; i limiti di perdita qui sopra restano attivi
   min_minutes_between_same_direction: 120
 
 calendar:

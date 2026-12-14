@@ -141,7 +141,7 @@ def simulate(m15, feat, cfg, point, digits, start=None, end=None, model=None):
         if not direction or spread[i] > r["max_spread_atr"] * f.atr:
             continue
         day = ti.date()
-        if per_day.get(day, 0) >= r["max_signals_per_day"]:
+        if r.get("max_signals_per_day") and per_day.get(day, 0) >= r["max_signals_per_day"]:
             continue
         done_today = sum(x["R"] for x in trades if x["exit_time"].date() == day and x["exit_time"] <= ti)
         if done_today <= -r["max_daily_loss_r"]:

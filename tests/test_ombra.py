@@ -83,3 +83,16 @@ def test_confronto_waits_for_enough_trades():
     worse = gui.confronto([{"result_r": -0.5}] * 30, [{"result_r": 0.5}] * 30)
     assert "-1,00 R" in worse["verdetto"] and "non stanno aggiungendo valore" in worse["verdetto"]
     assert gui.summary([])["r_medio"] is None
+
+
+def test_no_daily_cap_when_null(monkeypatch):
+    cfg = setup(monkeypatch, 60)
+    cfg["risk"]["max_signals_per_day"] = None
+    cfg["risk"]["min_minutes_between_same_direction"] = 0
+    db = storage.conn(":memory:")
+    for k in range(5):  # 5 segnali chiusi oggi: con il limite a 3 il sesto sarebbe bloccato
+        rep = engine.analyze("XAUUSD", cfg, db, now=NOW)
+        assert rep["signal"], rep["no_signal"]
+        storage.save_signal(db, {**rep["signal"], "id": f"s{k}", "created_at_utc": f"2026-12-09T0{k}:00:00+00:00"})
+        storage.set_status(db, f"s{k}", "tp2_hit", result_r=3.0, final=True)
+    assert engine.analyze("XAUUSD", cfg, db, now=NOW)["signal"]
