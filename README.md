@@ -226,7 +226,7 @@ Il fornitore si sceglie in `config.yaml` → `ai.provider`:
 Con xkiro le risposte dei modelli vengono controllate prima di entrare nel punteggio: una valutazione
 fuori schema (tema o impatto non previsti) viene scartata. xkiro è un rivenditore (ditta individuale in
 Vietnam): titoli delle notizie e report di analisi passano da xkiro e dal fornitore del modello (Qwen,
-DeepSeek, GLM, Cohere). Non contengono dati personali né il saldo del conto. I modelli gratuiti possono
+Cohere). Non contengono dati personali né il saldo del conto. I modelli gratuiti possono
 cambiare senza preavviso: se uno sparisce, sostituiscilo in `ai.xkiro_models` (elenco su xkiro.com/models).
 
 ## Non ancora fatto (fasi successive della specifica)

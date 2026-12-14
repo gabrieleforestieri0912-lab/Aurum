@@ -61,8 +61,6 @@ ai: # notizie (news_ai.py) e commenti su segnali e mercato (ai_brief.py); l'AI n
   model: claude-opus-5-5 # usato con provider claude (le notizie usano news.model)
   xkiro_models: # provati in ordine: se uno non risponde si passa al successivo
     - qwen/qwen3.8-max:free
-    - deepseek/deepseek-v4.1-flash-free
-    - z-ai/glm-5.3-flash-free
     - cohere/command-a-plus
   briefing_hour_utc: 6 # briefing giornaliero su Telegram dopo quest'ora (06:00 UTC = 07:00 Italia d'inverno)
 
