@@ -11,7 +11,7 @@ class FakeTD:
     def __init__(self):
         self.calls = []
 
-    def __call__(self, url, timeout, params):
+    def __call__(self, url, timeout, params, headers):
         self.calls.append(params)
         step = do.TD_TF[{v[0]: k for k, v in do.TD_TF.items()}[params["interval"]]][1]
         n = params["outputsize"]
@@ -91,7 +91,10 @@ def test_data_mt5_switches_to_online(monkeypatch):
     with pytest.raises(RuntimeError, match="TWELVEDATA_API_KEY"):
         data_mt5.connect()
     monkeypatch.setenv("TWELVEDATA_API_KEY", "test")
+    tried = []
+    monkeypatch.setattr(data_mt5.data_online, "live_candles", lambda *a: tried.append(a))
     data_mt5.connect()
+    assert tried  # la chiave si prova subito, non alla prima analisi
     assert data_mt5.server_offset("auto", "XAUUSD") == 0
     monkeypatch.setattr(data_mt5.data_online, "live_tick", lambda s: "tick online")
     assert data_mt5.tick("XAUUSD") == "tick online"
@@ -102,10 +105,27 @@ def test_connection_reset_is_retried_once(td, monkeypatch):
     monkeypatch.setattr(do.time, "sleep", lambda s: None)
     state = {"n": 0}
 
-    def flaky(url, timeout, params):
+    def flaky(url, timeout, params, headers):
         state["n"] += 1
         if state["n"] == 1:
             raise do.requests.ConnectionError("connessione chiusa")
-        return fake(url, timeout, params)
+        return fake(url, timeout, params, headers)
     monkeypatch.setattr(do.requests, "get", flaky)
     assert len(do.live_candles("XAUUSD", "H1", 10)) == 10 and state["n"] == 2
+
+
+@pytest.mark.parametrize("body, text", [
+    ({"code": 401, "status": "error", "message": "apikey parameter is incorrect"}, "non valida"),
+    ({"code": 429, "status": "error", "message": "You have run out of API credits for the day."}, "finita per oggi")])
+def test_wrong_key_and_daily_quota_are_explained_at_once(td, monkeypatch, body, text):
+    seen = {}
+
+    def refused(url, timeout, params, headers):
+        seen.update(params=params, headers=headers)
+        return type("R", (), {"json": lambda self: body})()
+    monkeypatch.setenv("TWELVEDATA_API_KEY", " chiave-segreta ")
+    monkeypatch.setattr(do.requests, "get", refused)
+    monkeypatch.setattr(do.time, "sleep", lambda s: pytest.fail("inutile aspettare"))
+    with pytest.raises(RuntimeError, match=text):
+        do.live_candles("XAUUSD", "M15", 400)
+    assert "chiave-segreta" not in str(seen["params"]) and seen["headers"]["Authorization"] == "apikey chiave-segreta"

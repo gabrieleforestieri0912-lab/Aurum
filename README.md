@@ -169,7 +169,7 @@ cp .env.example .env
 3. Le altre chiavi (FRED, Finnhub, Claude, Telegram) come su Windows.
 4. Avvio: doppio clic su **Avvia Aurum.command** nel Finder. La prima volta macOS può bloccarlo:
    clic destro → *Apri* → *Apri*. In alternativa, dal Terminale: `python gui.py` con `.venv` attivo.
-   In alto nell'interfaccia compare "Prezzi online da Twelve Data (senza MetaTrader 5)".
+   In alto nell'interfaccia compare "Prezzi collegati da Twelve Data".
 
 Differenze rispetto a Windows con MetaTrader 5:
 

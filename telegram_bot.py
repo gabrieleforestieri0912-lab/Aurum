@@ -75,7 +75,8 @@ def format_signal(s, why_best=None):
     if s.get("lots"):
         lines.append(f"Lotti suggeriti: {s['lots']:g}")
     inv = s["invalidation"]
-    lines += [f"Confidenza: {s['confidence'] * 100:.0f}%" + (" (stima del filtro ML)" if s.get("ml_probability") else ""),
+    lines += [f"Probabilita' di guadagno stimata dal filtro ML: {s['ml_probability']:.0%}" if s.get("ml_probability") else
+              f"Forza del punteggio: {abs(s['score']):.0f} su 100 (non e' la probabilita' di vincere)",
               f"Valido fino alle: {s['valid_until_utc'][11:16]} UTC",
               "Motivo: " + "; ".join(s["reasons"]),
               f"Invalidazione: chiusura {inv['timeframe']} {'sotto' if 'below' in inv['condition'] else 'sopra'} "

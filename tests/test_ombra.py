@@ -13,6 +13,7 @@ import macro
 import news_ai
 import storage
 import technical as ta
+import telegram_bot as tg
 
 NOW = datetime(2026, 12, 9, 14, 5, tzinfo=timezone.utc)
 FREQ = {"D1": "1D", "H4": "4h", "H1": "1h", "M15": "15min"}
@@ -66,6 +67,9 @@ def test_both_fire_when_macro_agrees_and_tables_stay_apart(monkeypatch):
     db = storage.conn(":memory:")
     rep = engine.analyze("XAUUSD", cfg, db, now=NOW)
     assert rep["signal"]["direction"] == rep["shadow"]["direction"] == "BUY"
+    text = tg.format_signal(rep["signal"])
+    assert f"Forza del punteggio: {rep['total']:.0f} su 100" in text and "Confidenza" not in text
+    assert "filtro ML: 62%" in tg.format_signal({**rep["signal"], "ml_probability": 0.62})
     storage.save_signal(db, rep["signal"])
     storage.save_signal(db, rep["shadow"], "ombra")
     storage.set_status(db, rep["shadow"]["id"], "stopped", result_r=-1.0, final=True, table="ombra")

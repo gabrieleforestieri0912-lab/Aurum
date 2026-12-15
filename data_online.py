@@ -27,6 +27,10 @@ def td_symbol(symbol):
     return f"{s[:3]}/{s[3:6]}"
 
 
+def _auth(key):
+    return {"Authorization": f"apikey {key}"}  # non nell'indirizzo: finirebbe negli errori e nel registro
+
+
 def fetch(symbol, years, key=None, folder="dati", log=print):
     key = key or os.getenv("TWELVEDATA_API_KEY")
     path = Path(folder) / f"{symbol.upper()}_M15.csv"
@@ -40,10 +44,9 @@ def fetch(symbol, years, key=None, folder="dati", log=print):
     parts, end = [], None
     while True:
         params = dict(symbol=td_symbol(symbol), interval="15min", outputsize=5000, timezone="UTC",
-                      order="desc", apikey=key, **({"end_date": end} if end else {}))
-        r = requests.get("https://api.twelvedata.com/time_series", params=params, timeout=60)
-        r.raise_for_status()
-        js = r.json()
+                      order="desc", **({"end_date": end} if end else {}))
+        r = requests.get("https://api.twelvedata.com/time_series", params=params, headers=_auth(key), timeout=60)
+        js = r.json()  # gli errori (chiave, quota) sono nel JSON anche con HTTP 401 e 429
         if js.get("status") != "ok":
             if js.get("code") == 429:  # limite al minuto del piano gratuito: si aspetta e si riprova
                 time.sleep(60)
@@ -96,16 +99,24 @@ def _get(params):
         _requests[:] = recent + [time.time()]
         try:
             r = requests.get("https://api.twelvedata.com/time_series", timeout=30,
-                             params={**params, "timezone": "UTC", "order": "asc", "apikey": os.getenv("TWELVEDATA_API_KEY")})
+                             params={**params, "timezone": "UTC", "order": "asc"},
+                             headers=_auth(os.getenv("TWELVEDATA_API_KEY", "").strip()))
         except requests.ConnectionError:
             if attempt:
                 raise
             time.sleep(15)  # connessione chiusa dal server (capita dopo il limite al minuto): si riprova una volta
             continue
-        r.raise_for_status()
-        js = r.json()
+        try:  # gli errori (chiave, quota) sono nel JSON anche con HTTP 401 e 429
+            js = r.json()
+        except ValueError:
+            raise RuntimeError("Twelve Data non risponde correttamente: Aurum riprova da solo") from None
         if js.get("status") == "ok":
             return js
+        if js.get("code") == 401:
+            raise RuntimeError("TWELVEDATA_API_KEY non valida: ricopiala nel file .env da twelvedata.com "
+                               "(senza spazi ne' virgolette) e salva. Aurum la rilegge da solo.")
+        if js.get("code") == 429 and "for the day" in js.get("message", ""):
+            raise RuntimeError("Quota gratuita di Twelve Data finita per oggi: i prezzi tornano dopo le 00:00 UTC")
         if js.get("code") != 429 or attempt:
             raise RuntimeError(f"Twelve Data: {js.get('message')}")
         time.sleep(60)  # limite raggiunto: si aspetta un minuto e si riprova una volta

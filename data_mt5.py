@@ -27,14 +27,15 @@ def online():
 
 
 def source_name():
-    return "Prezzi online da Twelve Data (senza MetaTrader 5)" if online() else "MetaTrader 5 collegato"
+    return "Prezzi collegati da Twelve Data" if online() else "MetaTrader 5 collegato"
 
 
 def connect():
     if online():
         if not os.getenv("TWELVEDATA_API_KEY"):
-            raise RuntimeError("Senza MetaTrader 5 i prezzi arrivano da Twelve Data: manca TWELVEDATA_API_KEY "
-                               "nel file .env (chiave gratuita su twelvedata.com).")
+            raise RuntimeError("Su Mac, o senza MetaTrader 5, i prezzi arrivano da Twelve Data: manca TWELVEDATA_API_KEY "
+                               "nel file .env (chiave gratuita su twelvedata.com). MetaTrader 5 qui non serve.")
+        data_online.live_candles("XAUUSD", "D1", 400)  # prova la chiave subito; le candele restano in memoria
         return
     kw = {}
     if os.getenv("MT5_LOGIN"):

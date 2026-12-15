@@ -106,6 +106,7 @@ def worker(cfg, srv=None):
             log.exception("Ciclo di analisi interrotto")
             STATE["mt5"] = {"ok": False, "msg": str(e)}
             WAKE.wait(30)
+            load_dotenv(HERE / ".env", override=True)  # chiavi corrette nel frattempo, senza riavviare
             WAKE.clear()
 
 

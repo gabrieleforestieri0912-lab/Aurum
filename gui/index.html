@@ -134,7 +134,7 @@ footer { color: var(--nebbia); font-size: .85rem; padding: 0 2rem 2rem; max-widt
 <body>
 <header>
   <div class="marchio"><b>Aurum</b> analisi oro e Forex</div>
-  <div class="stato" role="status"><span class="punto" id="punto"></span><span id="mt5">Collegamento a MetaTrader 5...</span></div>
+  <div class="stato" role="status"><span class="punto" id="punto"></span><span id="mt5">Collegamento ai prezzi...</span></div>
   <span class="quiet" id="ora"></span>
   <button id="aggiorna" type="button">Aggiorna ora</button>
   <button id="pausa" type="button">Metti in pausa i segnali</button>
@@ -313,7 +313,7 @@ function mercati(reps) {
       <span>${esc(rep.symbol)}</span>
       <span class="num ${rep.total > 10 ? "su" : rep.total < -10 ? "giu" : ""}">${rep.error ? "–" : segno(rep.total)}</span>
       <span class="quiet">${rep.error ? "non disponibile" : rep.signal ? (rep.signal.direction === "BUY" ? "Segnale: compra" : "Segnale: vendi") : rep.bias}</span>
-    </button>`).join("") || `<p class="vuoto">La prima analisi arriva entro pochi minuti dal collegamento a MetaTrader 5.</p>`;
+    </button>`).join("") || `<p class="vuoto">La prima analisi arriva entro pochi minuti dal collegamento ai prezzi.</p>`;
   document.querySelectorAll(".mercato").forEach(b => b.onclick = () => { scelto = b.dataset.s; disegna(); });
 }
 
