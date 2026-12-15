@@ -45,7 +45,7 @@ def report_text(rep):
     if lv:
         lines.append("   livelli: " + ", ".join(f"{k} {v:.5g}" for k, v in lv.items()))
     for e in rep["events"]:
-        lines.append(f"   evento in arrivo: {e['country']} {e['title']} {e['time_utc']:%a %H:%M} UTC")
+        lines.append(f"   evento in arrivo: {e['country']} {e['title']} {e['time_utc']:%d/%m %H:%M} UTC")
     lines.append("   SEGNALE: " + (rep["signal"]["direction"] if rep["signal"] else f"nessuno ({rep['no_signal']})"))
     return "\n".join(lines)
 
@@ -76,7 +76,7 @@ def run_once(cfg, db, send=True, echo=True):
         storage.save_signal(db, best["signal"])
         msg = tg.format_signal(best["signal"], why)
         ai = cfg["ai"]
-        comment = ai["enabled"] and ai_brief.safe(ai_brief.explain_signal, report_text(best), ai)
+        comment = ai["enabled"] and ai_brief.safe(ai_brief.explain_signal, report_text(best), msg, ai)
         if comment:
             msg += f"\n\nCommento AI: {comment}"
         announce(msg)

@@ -96,3 +96,14 @@ def test_no_daily_cap_when_null(monkeypatch):
         storage.save_signal(db, {**rep["signal"], "id": f"s{k}", "created_at_utc": f"2026-12-09T0{k}:00:00+00:00"})
         storage.set_status(db, f"s{k}", "tp2_hit", result_r=3.0, final=True)
     assert engine.analyze("XAUUSD", cfg, db, now=NOW)["signal"]
+
+
+def test_strong_contrary_news_block_the_signal_but_not_the_shadow(monkeypatch):
+    cfg = setup(monkeypatch, 60)  # tutto a favore di un BUY
+    monkeypatch.setattr(news_ai, "news_score", lambda *a: (-60.0, ["geopolitica: tregua nel Golfo"]))
+    rep = engine.analyze("XAUUSD", cfg, storage.conn(":memory:"), now=NOW)
+    assert rep["total"] > cfg["signal_threshold"] and rep["signal"] is None
+    assert "direzione contraria" in rep["no_signal"] and "tregua" in rep["no_signal"]
+    assert rep["shadow"]["direction"] == "BUY"
+    cfg["news"]["block_against"] = None
+    assert engine.analyze("XAUUSD", cfg, storage.conn(":memory:"), now=NOW)["signal"]

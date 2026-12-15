@@ -1,6 +1,7 @@
 """Telegram Bot (sezione 11.2): invio messaggi e comandi /stato /ultimo /analisi /pausa /riprendi."""
 import logging
 import os
+from textwrap import shorten
 
 import requests
 
@@ -48,6 +49,20 @@ def fmt_price(x, digits):
     return f"{x:,.{digits}f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+def news_lines(s):
+    """Le notizie valutate dall'AI che hanno pesato sul segnale, anche quelle contrarie."""
+    score = s["scores"].get("news")
+    if score is None:
+        return [f"Notizie non considerate: {s['news_note'].removeprefix('notizie: ')}"] if s.get("news_note") else []
+    if not s.get("news"):
+        return ["Notizie (AI): nessuna rilevante nelle ultime ore"]
+    sign = 1 if s["direction"] == "BUY" else -1
+    side = "a favore del segnale" if score * sign > 0 else "contro il segnale" if score * sign < 0 else "neutre"
+    return [f"Notizie (AI): {score:+d}, {side}"] + [
+        f"- {x['tema']}, {x['impatto']}, importanza {x['importanza']}/5: {shorten(x['headline'].removesuffix(' - ' + x['source']), 140, placeholder='...')} "
+        f"({x['source']}, {x['published_utc'][11:16]} UTC). {shorten(x['motivo'], 220, placeholder='...')}" for x in s["news"]]
+
+
 def format_signal(s, why_best=None):
     """Formato dell'Appendice C. Distanze in prezzo, mai in pip."""
     d = s["digits"]
@@ -65,6 +80,7 @@ def format_signal(s, why_best=None):
               "Motivo: " + "; ".join(s["reasons"]),
               f"Invalidazione: chiusura {inv['timeframe']} {'sotto' if 'below' in inv['condition'] else 'sopra'} "
               f"{fmt_price(inv['price'], d)}"]
+    lines += news_lines(s)
     if why_best:
         lines.append(f"Preferito perche': {why_best}")
     lines.append("Volume sui CFD = tick volume (approssimazione). Non e' consulenza finanziaria.")

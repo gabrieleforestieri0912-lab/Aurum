@@ -136,28 +136,62 @@ def update(db, cfg, ai=None):
     db.commit()
 
 
-def news_score(db, symbol, lookback_hours):
-    """Somma pesata (importanza x confidenza x decadimento nel tempo) delle notizie recenti."""
-    sign = 1 if is_gold(symbol) else usd_sign(symbol)
-    if sign == 0:
-        return None, []
+MAX_AGE_H = 3  # senza valutazioni nuove da piu' di 3 ore l'AI o Finnhub sono fermi: notizie escluse dal punteggio
+
+
+def unavailable(db, symbol):
+    """Perche' le notizie non si possono usare per questo simbolo (None = si possono usare)."""
     if not os.getenv("FINNHUB_API_KEY"):
-        return None, ["notizie: FINNHUB_API_KEY mancante"]
-    since = (datetime.now(timezone.utc) - timedelta(hours=lookback_hours)).isoformat()
-    rows = db.execute("select * from news where published_utc >= ? and importanza >= 3 "
-                      "order by importanza desc, published_utc desc", (since,)).fetchall()
-    if not rows:
-        return 0.0, ["notizie: nessuna rilevante nelle ultime ore"]
+        return "FINNHUB_API_KEY mancante"
+    last = db.execute("select max(received_utc) from news").fetchone()[0]
+    if not last:
+        return "nessuna ancora valutata dall'AI (controlla la chiave AI nel .env)"
+    age = (datetime.now(timezone.utc) - datetime.fromisoformat(last)).total_seconds() / 3600
+    if age > MAX_AGE_H:
+        return f"ultima valutazione dell'AI {age:.0f} ore fa, troppo vecchia per usarla"
+    return None
+
+
+def relevant(db, symbol, lookback_hours):
+    """Notizie importanti recenti, dalla piu' influente, con la direzione per il simbolo (+1 rialzista)."""
+    sign = 1 if is_gold(symbol) else usd_sign(symbol)
+    if sign == 0 or unavailable(db, symbol):
+        return []
     now = datetime.now(timezone.utc)
-    total = 0.0
-    for r in rows:
-        age_h = (now - datetime.fromisoformat(r["published_utc"])).total_seconds() / 3600
-        half_life = 24 if r["durata_stimata"] == "lunga" else 6
-        if is_gold(symbol):
-            d = IMPACT[r["impatto_oro"]]
-        else:
-            d = -IMPACT[r["impatto_usd"]] * sign  # dollaro su = EURUSD giu', USDJPY su
-        total += d * r["importanza"] / 5 * r["confidenza"] * math.exp(-age_h / half_life)
-    top = [f"{r['headline'][:80]} ({r['impatto_oro'] if is_gold(symbol) else 'USD ' + r['impatto_usd']})"
-           for r in rows[:2]]
-    return float(max(-100, min(100, total * 40))), top
+    out = []
+    for r in db.execute("select * from news where published_utc >= ? and importanza >= 3",
+                        ((now - timedelta(hours=lookback_hours)).isoformat(),)):
+        age_h = max(0.0, (now - datetime.fromisoformat(r["published_utc"])).total_seconds() / 3600)
+        decay = math.exp(-age_h / (24 if r["durata_stimata"] == "lunga" else 6))
+        # dollaro su = EURUSD giu', USDJPY su
+        d = IMPACT[r["impatto_oro"]] if is_gold(symbol) else -IMPACT[r["impatto_usd"]] * sign
+        out.append({"headline": r["headline"], "source": r["source"], "published_utc": r["published_utc"],
+                    "tema": r["tema"], "importanza": r["importanza"], "motivo": r["motivo"], "age_h": round(age_h, 1),
+                    "direzione": d, "impatto": {1: "rialzista", -1: "ribassista", 0: "neutro"}[d],
+                    "peso": r["importanza"] / 5 * r["confidenza"] * decay})
+    return sorted(out, key=lambda x: x["peso"], reverse=True)
+
+
+def top(items):
+    """Le 3 notizie piu' influenti, piu' la principale geopolitica se non e' gia' tra quelle."""
+    best = items[:3]
+    if not any(x["tema"] == "geopolitica" for x in best):
+        best = best + [x for x in items if x["tema"] == "geopolitica"][:1]
+    return best
+
+
+def news_score(db, symbol, lookback_hours):
+    """Media delle direzioni pesata per importanza, confidenza ed eta', da -100 a +100.
+    Il +1 al denominatore e' prudenza: una notizia sola non supera mai 50, e tanti titoli sullo stesso
+    fatto avvicinano al massimo senza sommarsi all'infinito."""
+    if not is_gold(symbol) and usd_sign(symbol) == 0:
+        return None, []
+    why_not = unavailable(db, symbol)
+    if why_not:
+        return None, [f"notizie: {why_not}"]
+    items = relevant(db, symbol, lookback_hours)
+    if not items:
+        return 0.0, ["notizie: nessuna rilevante nelle ultime ore"]
+    score = 100 * sum(x["direzione"] * x["peso"] for x in items) / (1 + sum(x["peso"] for x in items))
+    return score, [f"{x['tema']}: {x['headline'][:90]} ({x['impatto']}, importanza {x['importanza']}/5, "
+                   f"{x['source']}, {x['age_h']:.0f} h fa)" for x in top(items)]

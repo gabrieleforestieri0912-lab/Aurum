@@ -204,6 +204,7 @@ def analyze(symbol, cfg, db, now=None):
     d, d_why = macro.dollar_yields_score(dxy, gold_d1) if sign else (None, [])
     c, c_why = macro.cot_score(symbol)
     n, n_why = news_ai.news_score(db, symbol, cfg["news"]["lookback_hours"])
+    rep["news"] = news_ai.top(news_ai.relevant(db, symbol, cfg["news"]["lookback_hours"]))
     scores = {"macro": None if m is None else m * sign, "dollar_yields": None if d is None else d * sign,
               "cot": c, "news": n, "structure": structure, "trigger": trigger}
     rep["reasons"].update(macro=m_why, dollar_yields=d_why, cot=c_why, news=n_why)
@@ -229,6 +230,9 @@ def analyze(symbol, cfg, db, now=None):
                                                   cfg["calendar"]["block_minutes_after"])
         if calendar["ev"]:
             return None, f"evento ad alto impatto: {calendar['ev']}"
+        against = cfg["news"].get("block_against")  # null in config.yaml = nessun blocco
+        if table == "signals" and against and n is not None and n * dsign <= -against:
+            return None, f"notizie forti in direzione contraria ({n:+.0f}): {n_why[0]}"
         if spread > r["max_spread_atr"] * atr_v:
             return None, f"spread {spread:.2f} troppo alto rispetto all'ATR {atr_v:.2f}"
         day = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -263,7 +267,7 @@ def analyze(symbol, cfg, db, now=None):
         lots = lot_size(eq * r["risk_pct"] / 100, abs(entry - sl), info.trade_tick_size, info.trade_tick_value,
                         info.volume_min, info.volume_step, info.volume_max) if eq else None
         why = [*rep["reasons"]["trigger"], *rep["reasons"]["H4"][:1]]
-        why += [x for k in ("macro", "dollar_yields", "news", "cot") for x in rep["reasons"][k][:1]
+        why += [x for k in ("macro", "dollar_yields", "cot") for x in rep["reasons"][k][:1]
                 if table == "signals" and scores[k] is not None and np.sign(scores[k]) == dsign]
         return {
             "id": f"{now:%Y-%m-%dT%H:%M:%SZ}-{symbol}-{direction}" + ("-tecnico" if table == "ombra" else ""),
@@ -275,7 +279,8 @@ def analyze(symbol, cfg, db, now=None):
             "valid_until_utc": (now + timedelta(hours=r["signal_valid_hours"])).isoformat(timespec="seconds"),
             "invalidation": {"timeframe": tcfg["trigger_tf"], "condition": "close_below" if dsign > 0 else "close_above",
                              "price": round(ref, digits)},
-            "scores": rep["scores"], "reasons": why, "lots": lots, "status": "active", "digits": digits,
+            "scores": rep["scores"], "reasons": why, "news": rep["news"] if table == "signals" else [],
+            "news_note": n_why[0] if n is None and n_why else None, "lots": lots, "status": "active", "digits": digits,
         }, None
 
     rep["signal"], rep["no_signal"] = plan(total, "signals")

@@ -5,6 +5,7 @@ legge i dati gia' calcolati (punteggi, livelli, eventi, notizie) e li spiega in 
 indicando cosa potrebbe invalidare lo scenario. Se l'API non risponde, il sistema funziona uguale.
 """
 import logging
+from datetime import datetime, timezone
 
 import anthropic
 
@@ -25,7 +26,7 @@ Regole:
 
 def _ask(prompt, ai, max_words):
     """ai = config.yaml -> ai: provider "claude" (API Anthropic) oppure "xkiro" (modelli gratuiti)."""
-    user = f"{prompt}\n\nRispondi in massimo {max_words} parole."
+    user = f"Adesso: {datetime.now(timezone.utc):%d/%m/%Y %H:%M} UTC.\n\n{prompt}\n\nRispondi in massimo {max_words} parole."
     if ai.get("provider") == "xkiro":
         return xkiro.chat(SYSTEM, user, ai["xkiro_models"]) or None
     model = ai["model"]
@@ -54,9 +55,12 @@ def safe(fn, *args):
         return None
 
 
-def explain_signal(report, ai):
+def explain_signal(report, message, ai):
+    """message = il segnale come lo legge il trader: i livelli del commento devono essere quelli."""
     return _ask("Spiega questo segnale: perche' il sistema lo propone, cosa lo rafforza, cosa lo indebolisce "
-                f"e cosa lo invaliderebbe.\n\n{report}", ai, 120)
+                "e cosa lo invaliderebbe. Se nei dati ci sono notizie, di' come quelle geopolitiche e macro "
+                "pesano a favore o contro. Stop e invalidazione sono SOLO quelli scritti nel segnale: non proporne altri."
+                f"\n\nSEGNALE:\n{message}\n\nANALISI:\n{report}", ai, 150)
 
 
 def market_brief(reports, headlines, ai):

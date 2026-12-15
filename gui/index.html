@@ -216,7 +216,7 @@ footer { color: var(--nebbia); font-size: .85rem; padding: 0 2rem 2rem; max-widt
 
 <script>
 const NOMI = { structure: "Struttura", trigger: "Trigger di entrata", dollar_yields: "Dollaro e tassi reali",
-               macro: "Macro USA", news: "Notizie (AI)", cot: "Posizioni dei fondi" };
+               macro: "Macro USA", news: "Notizie e geopolitica (AI)", cot: "Posizioni dei fondi" };
 const TV = { XAUUSD: "OANDA:XAUUSD", EURUSD: "FX:EURUSD", GBPUSD: "FX:GBPUSD", USDJPY: "FX:USDJPY" };
 const LIVELLI = { PDH: "Massimo di ieri", PDL: "Minimo di ieri", PWH: "Massimo sett. scorsa", PWL: "Minimo sett. scorsa",
                   daily_open: "Apertura di oggi", weekly_open: "Apertura della settimana",
@@ -263,6 +263,10 @@ function fuoco(rep, soglia) {
   $("soglia").textContent = `Un segnale è possibile solo nelle zone colorate, oltre ±${soglia}.`;
 
   const s = rep.signal;
+  const notizie = s?.news?.length ? `
+      <p style="margin:.9rem 0 .2rem">Notizie valutate dall'AI: ${segno(s.scores.news)}</p>
+      <ul class="motivi" style="margin-top:0">${s.news.map(x => `<li><span class="${x.direzione > 0 ? "su" : x.direzione < 0 ? "giu" : ""}">${esc(x.tema)}, ${esc(x.impatto)}</span>, importanza ${x.importanza}/5: ${esc(x.headline)} (${esc(x.source)}, ${ora(x.published_utc)}). ${esc(x.motivo)}</li>`).join("")}</ul>`
+    : s?.news_note ? `<p class="quiet" style="margin:.9rem 0 0">Notizie non considerate: ${esc(s.news_note.replace("notizie: ", ""))}</p>` : "";
   $("f-segnale").innerHTML = s ? `
     <div class="segnale ${s.direction}">
       <p class="dir ${s.direction === "BUY" ? "su" : "giu"}">${s.direction === "BUY" ? "Compra" : "Vendi"} ${esc(s.symbol)} a mercato</p>
@@ -274,7 +278,7 @@ function fuoco(rep, soglia) {
         <div><dt>Lotti</dt><dd>${s.lots ?? "–"}</dd></div>
         <div><dt>Valido fino alle</dt><dd>${ora(s.valid_until_utc)}</dd></div>
       </dl>
-      <ul class="motivi">${s.reasons.map(m => `<li>${esc(m)}</li>`).join("")}</ul>
+      <ul class="motivi">${s.reasons.map(m => `<li>${esc(m)}</li>`).join("")}</ul>${notizie}
     </div>` : `<div class="segnale"><p style="margin:0">Nessun segnale ora: ${esc(rep.no_signal || "condizioni non soddisfatte")}.</p></div>`;
 
   $("f-moduli").innerHTML = Object.entries(rep.scores).map(([k, v]) => {

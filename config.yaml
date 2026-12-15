@@ -56,6 +56,7 @@ news:
   model: claude-opus-5-5
   max_headlines_per_run: 20
   lookback_hours: 24 # notizie considerate nel punteggio
+  block_against: 50 # niente segnale se le notizie (geopolitica compresa) spingono contro oltre questo valore; null = mai
 
 ai: # notizie (news_ai.py) e commenti su segnali e mercato (ai_brief.py); l'AI non decide i segnali
   enabled: true

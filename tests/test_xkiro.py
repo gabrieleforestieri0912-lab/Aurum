@@ -82,4 +82,4 @@ def test_comment_uses_the_chosen_provider(post):
     calls, replies = post
     replies += [answer("Scenario ribassista finche' il prezzo resta sotto 3.700.")]
     ai = {"provider": "xkiro", "xkiro_models": MODELS, "model": "claude-opus-5-5"}
-    assert ai_brief.explain_signal("== XAUUSD ...", ai).startswith("Scenario") and calls == MODELS[:1]
+    assert ai_brief.explain_signal("== XAUUSD ...", "XAUUSD SELL", ai).startswith("Scenario") and calls == MODELS[:1]

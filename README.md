@@ -257,6 +257,22 @@ e confrontare i livelli che il report stampa.
 
 ## Intelligenza artificiale (Claude o modelli gratuiti di xkiro.com)
 
+**Notizie e geopolitica nel segnale.** Con `FINNHUB_API_KEY` e la chiave dell'AI nel `.env`, l'AI valuta
+ogni titolo (guerre, sanzioni, Fed, inflazione...) e il modulo Notizie entra nella previsione
+(`weights.news`). Regole prudenti:
+
+- il punteggio è una media pesata per importanza, confidenza ed età: una notizia sola non supera mai 50
+  e dieci titoli sullo stesso fatto non valgono dieci fatti;
+- se le notizie spingono contro il segnale oltre `news.block_against` (50), il segnale non parte;
+- le notizie da sole non creano mai un segnale: serve comunque il trigger tecnico;
+- se manca una chiave, o l'AI non valuta nulla da più di 3 ore, le notizie escono dal punteggio e il
+  segnale lo dice.
+
+Il segnale (Telegram e pagina) elenca le notizie che hanno pesato, anche quelle contrarie: tema, impatto,
+importanza, fonte, ora e motivo; la principale geopolitica c'è sempre. L'effetto delle notizie non è
+verificato dal backtest (manca lo storico): lo misura il confronto "Le notizie e la macro aiutano?".
+
+
 - `news_ai.py`: classifica i titoli Finnhub (impatto su oro e dollaro) e alimenta il modulo Notizie.
 - `ai_brief.py`: commenta ogni segnale inviato, prepara il briefing giornaliero (dopo
   `ai.briefing_hour_utc`) e risponde a `/analisi`. Non cambia mai i segnali; se l'API non risponde il
