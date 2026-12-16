@@ -56,9 +56,12 @@ def safe(fn, *args):
 
 
 def explain_signal(report, message, ai):
-    """message = il segnale come lo legge il trader: i livelli del commento devono essere quelli."""
-    return _ask("Spiega questo segnale: perche' il sistema lo propone, cosa lo rafforza, cosa lo indebolisce "
-                "e cosa lo invaliderebbe. Se nei dati ci sono notizie, di' come quelle geopolitiche e macro "
+    """Considerazioni dell'AI che diventano la nota del segnale.
+    message = il segnale come lo legge il trader: i livelli del commento devono essere quelli."""
+    return _ask("Valuta questo segnale con spirito critico. Inizia con 'Parere: favorevole.', 'Parere: prudente.' o "
+                "'Parere: contrario.', poi le tue considerazioni: cosa lo rafforza, cosa lo indebolisce e cosa lo "
+                "invaliderebbe. La percentuale di fiducia viene dallo storico: non proporne un'altra; se e' sotto il "
+                "pareggio il parere non puo' essere favorevole. Se nei dati ci sono notizie, di' come quelle geopolitiche e macro "
                 "pesano a favore o contro. Stop e invalidazione sono SOLO quelli scritti nel segnale: non proporne altri."
                 f"\n\nSEGNALE:\n{message}\n\nANALISI:\n{report}", ai, 150)
 

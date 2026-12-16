@@ -63,11 +63,25 @@ def news_lines(s):
         f"({x['source']}, {x['published_utc'][11:16]} UTC). {shorten(x['motivo'], 220, placeholder='...')}" for x in s["news"]]
 
 
+def confidence_lines(s):
+    """La percentuale viene da operazioni simili nello storico, non dal punteggio ne' dall'AI."""
+    c = s.get("confidence")
+    if s.get("ml_probability"):
+        return [f"FIDUCIA: {s['ml_probability']:.0%} di probabilita' di chiudere in guadagno, stimata dal filtro ML"]
+    if not isinstance(c, dict):
+        return ["FIDUCIA: non stimabile, pochi segnali simili nello storico"]
+    out = [f"FIDUCIA: {c['pct']}% di probabilita' di chiudere in guadagno",
+           f"(da {c['n']} segnali simili nello storico; per andare in pari serve il {c['pari']}%)"]
+    if c["pct"] < c["pari"]:
+        out.append("Attenzione: nello storico i segnali di questo tipo hanno perso soldi.")
+    return out
+
+
 def format_signal(s, why_best=None):
     """Formato dell'Appendice C. Distanze in prezzo, mai in pip."""
     d = s["digits"]
     risk = abs(s["entry"] - s["stop_loss"])
-    lines = [f"{s['symbol']} — {s['direction']} (ordine {s['order_type']})",
+    lines = [f"{s['symbol']} — {s['direction']} (ordine {s['order_type']})", *confidence_lines(s),
              f"Entrata: {fmt_price(s['entry'], d)}",
              f"Stop Loss: {fmt_price(s['stop_loss'], d)} ({fmt_price(risk, d)} di distanza)"]
     for i, (tp, rr) in enumerate(zip(s["take_profits"], s["risk_reward"]), 1):
@@ -77,8 +91,7 @@ def format_signal(s, why_best=None):
     if s.get("lots"):
         lines.append(f"Lotti suggeriti: {s['lots']:g}")
     inv = s["invalidation"]
-    lines += [f"Probabilita' di guadagno stimata dal filtro ML: {s['ml_probability']:.0%}" if s.get("ml_probability") else
-              f"Forza del punteggio: {abs(s['score']):.0f} su 100 (non e' la probabilita' di vincere)",
+    lines += [f"Forza del punteggio: {abs(s['score']):.0f} su 100",
               f"Valido fino alle: {s['valid_until_utc'][11:16]} UTC",
               "Motivo: " + "; ".join(s["reasons"]),
               f"Invalidazione: chiusura {inv['timeframe']} {'sotto' if 'below' in inv['condition'] else 'sopra'} "
@@ -87,4 +100,6 @@ def format_signal(s, why_best=None):
     if why_best:
         lines.append(f"Preferito perche': {why_best}")
     lines.append("Volume sui CFD = tick volume (approssimazione). Non e' consulenza finanziaria.")
+    if s.get("ai_note"):
+        lines.append(f"\nNota dell'AI: {s['ai_note']}")
     return "\n".join(lines)

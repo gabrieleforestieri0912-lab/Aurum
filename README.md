@@ -125,7 +125,12 @@ segnale** (il migliore) su Telegram quando tutte le condizioni sono rispettate. 
    perdono anche i segnali pieni (−65 R su 694 operazioni fuori campione).
 5. Entrata, SL (oltre l'ultimo swing, tra 1 e 4 ATR), TP1 1:2 e TP2 1:4, lotti per l'1% di rischio
    letti dai dati del simbolo MT5. Controllo obbligatorio BUY: SL < entrata < TP, SELL: TP < entrata < SL.
-6. Segue i segnali aperti sulle candele M1: TP1 (metà chiusa, SL a break-even), TP2 o SL, con
+   Ogni segnale porta la **fiducia**: la percentuale di operazioni simili (stesso simbolo, stessa fascia di
+   punteggio) chiuse in guadagno nello storico, con quella che serve per andare in pari. Viene da
+   `backtest.py` (`parametri/*.json`, sola parte tecnica), non dall'AI né dal punteggio. L'AI aggiunge una
+   **nota** con il suo parere (favorevole, prudente o contrario), salvata nel segnale; non decide i segnali.
+6. Ogni minuto segue i segnali aperti sulle candele M1, aggiorna nella pagina prezzo e risultato, avvisa se lo
+   scenario non è più valido (chiusura M15 oltre l'invalidazione) e registra TP1 (metà chiusa, SL a break-even), TP2 o SL, con
    risultato in R salvato nel database `trading.db`.
 
 Un modulo senza dati (chiave mancante) esce dalla media e il report lo dice.

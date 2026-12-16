@@ -25,5 +25,25 @@
   "attivo": false,
   "signal_threshold": 45,
   "trigger_weight": 0.75,
-  "ml": null
+  "ml": null,
+  "fiducia": [
+    {
+      "da": 10,
+      "n": 530,
+      "vinte": 33,
+      "pari": 35
+    },
+    {
+      "da": 35,
+      "n": 369,
+      "vinte": 35,
+      "pari": 36
+    },
+    {
+      "da": 50,
+      "n": 458,
+      "vinte": 30,
+      "pari": 34
+    }
+  ]
 }

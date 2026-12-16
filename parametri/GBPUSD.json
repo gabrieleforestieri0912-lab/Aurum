@@ -1,0 +1,49 @@
+{
+  "simbolo": "GBPUSD",
+  "creato_utc": "2026-12-16T19:42:02+00:00",
+  "fonte_dati": "MetaTrader 5 (storico del broker)",
+  "periodo": "2023-12-08 - 2026-12-16",
+  "fuori_campione": {
+    "operazioni": 736,
+    "win_rate_%": 29.6,
+    "profit_factor": 0.73,
+    "expectancy_R": -0.194,
+    "totale_R": -143.1,
+    "max_drawdown_R": 162.4,
+    "sharpe": -2.87
+  },
+  "fuori_campione_con_ml": {
+    "operazioni": 102,
+    "win_rate_%": 25.5,
+    "profit_factor": 0.52,
+    "expectancy_R": -0.359,
+    "totale_R": -36.6,
+    "max_drawdown_R": 38.7,
+    "sharpe": -2.56
+  },
+  "criteri_superati": false,
+  "attivo": false,
+  "signal_threshold": 45,
+  "trigger_weight": 1.5,
+  "ml": null,
+  "fiducia": [
+    {
+      "da": 10,
+      "n": 530,
+      "vinte": 32,
+      "pari": 36
+    },
+    {
+      "da": 35,
+      "n": 378,
+      "vinte": 32,
+      "pari": 36
+    },
+    {
+      "da": 50,
+      "n": 457,
+      "vinte": 30,
+      "pari": 37
+    }
+  ]
+}

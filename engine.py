@@ -3,6 +3,7 @@
 analyze() produce per ogni simbolo un report con punteggi e motivi, e un segnale solo se
 tutte le condizioni della sezione 7.2 sono rispettate. "Nessuna operazione" e' un risultato valido.
 """
+import json
 import logging
 import math
 from datetime import datetime, timedelta, timezone
@@ -156,6 +157,14 @@ def symbol_cfg(cfg, symbol, folder="parametri"):
     return c, p.get("ml")
 
 
+def confidence(symbol, score, folder="parametri"):
+    """Quante operazioni simili (stesso simbolo, stessa fascia di punteggio) hanno chiuso in guadagno nello
+    storico: {"pct", "n", "pari"}, o None se il simbolo non e' mai stato provato (backtest.confidence)."""
+    p = ml.load(Path(folder) / f"{symbol.upper()[:6]}.json") or {}
+    bands = [b for b in p.get("fiducia", []) if b["da"] <= abs(score)]
+    return {"pct": bands[-1]["vinte"], "n": bands[-1]["n"], "pari": bands[-1]["pari"]} if bands else None
+
+
 def technical_total(structure, trigger, cfg):
     """Il punteggio che il backtest conosce (solo struttura + trigger): il modello ML e' allenato su questo."""
     w = cfg["weights"]
@@ -276,7 +285,7 @@ def analyze(symbol, cfg, db, now=None):
             "created_at_utc": now.isoformat(timespec="seconds"), "symbol": symbol, "direction": direction,
             "order_type": "market", "entry": entry, "stop_loss": sl, "take_profits": tps,
             "risk_reward": r["tp_rr"], "score": round(score, 1),
-            "confidence": round(prob if prob is not None else min(0.95, 0.5 + abs(score) / 200), 2),
+            "confidence": confidence(symbol, score),
             "ml_probability": None if prob is None else round(prob, 3),
             "valid_until_utc": (now + timedelta(hours=r["signal_valid_hours"])).isoformat(timespec="seconds"),
             "invalidation": {"timeframe": tcfg["trigger_tf"], "condition": "close_below" if dsign > 0 else "close_above",
@@ -297,6 +306,47 @@ def analyze(symbol, cfg, db, now=None):
     return rep
 
 
+def check_invalidation(db, s, table, off, notify):
+    """Avvisa una volta sola se una M15 ha chiuso oltre il livello di invalidazione prima dello stop."""
+    d = json.loads(s["data"])
+    inv = d.get("invalidation")
+    if not inv or d.get("invalidated_at"):
+        return
+    try:
+        bars = mt.candles(s["symbol"], inv["timeframe"], 400, off)
+    except Exception as e:
+        log.warning("Invalidazione di %s non controllata: %s", s["id"], e)
+        return
+    close = bars.close[bars.time >= pd.Timestamp(s["created_utc"])]
+    below = inv["condition"] == "close_below"
+    if not (close < inv["price"] if below else close > inv["price"]).any():
+        return
+    d["invalidated_at"] = storage.now_iso()
+    storage.set_data(db, d, table)
+    notify(f"{s['symbol']} {s['direction']}: scenario non piu' valido, una candela {inv['timeframe']} ha chiuso "
+           f"{'sotto' if below else 'sopra'} {inv['price']}. Valuta se uscire prima dello stop.")
+
+
+def open_state(db):
+    """I segnali aperti come li vede chi usa Aurum: contenuto completo piu' prezzo e risultato di adesso."""
+    out = []
+    for table in ("signals", "deboli"):
+        for s in storage.open_signals(db, table):
+            d = json.loads(s["data"])
+            buy, risk = s["direction"] == "BUY", abs(s["entry"] - s["stop_loss"])
+            try:
+                t = mt.tick(s["symbol"])
+                price = t.bid if buy else t.ask  # il prezzo a cui si chiuderebbe
+                move = (price - s["entry"]) / risk * (1 if buy else -1)
+                now_r = move if s["status"] == "active" else 0.5 * d["risk_reward"][0] + 0.5 * move
+            except Exception as e:
+                log.info("Prezzo di %s non disponibile: %s", s["symbol"], e)
+                price = now_r = None
+            out.append({**d, "status": s["status"], "price": price, "now_r": now_r, "updated": storage.now_iso(),
+                        "expired": storage.now_iso() > s["valid_until_utc"]})
+    return out
+
+
 def track(db, cfg, notify):
     """Aggiorna i segnali aperti con le candele M1 (sezione 11.2: TP raggiunto, SL colpito).
     Segue anche i segnali ombra, con le stesse regole, ma senza notifiche."""
@@ -313,6 +363,8 @@ def track(db, cfg, notify):
                 bars["spread_price"] = bars.spread * point
             status, res, _ = evaluate_path(dict(s), bars, cfg["risk"]["tp_rr"])
             if status == s["status"]:
+                if table != "ombra" and status == "active":
+                    check_invalidation(db, s, table, off, notify)
                 continue
             final = status in ("stopped", "tp2_hit")
             storage.set_status(db, s["id"], status, result_r=res if final else None, final=final, table=table)

@@ -35,7 +35,7 @@ import storage
 
 PORT = 8765
 HERE = Path(__file__).parent
-STATE = {"reps": [], "updated": None, "mt5": {"ok": False, "msg": "Avvio in corso..."},
+STATE = {"reps": [], "aperti": [], "updated": None, "mt5": {"ok": False, "msg": "Avvio in corso..."},
          "versione": aggiorna.version(), "aggiornamento": os.getenv("AURUM_AGGIORNAMENTO", "")}
 WAKE = threading.Event()
 RESTART = threading.Event()  # versione nuova scaricata: il server si chiude e aggiorna.py riapre Aurum
@@ -99,7 +99,7 @@ def worker(cfg, srv=None):
         try:
             mt.connect()
             STATE["mt5"] = {"ok": True, "msg": mt.source_name()}
-            main.loop(cfg, storage.conn(), on_reps, WAKE, stop, echo=False)
+            main.loop(cfg, storage.conn(), on_reps, WAKE, stop, echo=False, on_open=lambda s: STATE.update(aperti=s))
             RESTART.set()
             if srv:
                 srv.shutdown()
@@ -147,8 +147,10 @@ def status():
     db = storage.conn()
     try:
         signals = [dict(r) for r in db.execute(
-            "select id, created_utc, symbol, direction, status, entry, stop_loss, tp1, tp2, lots, result_r, 0 as debole from signals "
-            "union all select id, created_utc, symbol, direction, status, entry, stop_loss, tp1, tp2, lots, result_r, 1 from deboli "
+            "select id, created_utc, symbol, direction, status, entry, stop_loss, tp1, tp2, lots, result_r, "
+            "json_extract(data, '$.confidence.pct') as fiducia, 0 as debole from signals "
+            "union all select id, created_utc, symbol, direction, status, entry, stop_loss, tp1, tp2, lots, result_r, "
+            "json_extract(data, '$.confidence.pct'), 1 from deboli "
             "order by created_utc desc limit 500")]
         trades = closed_trades(db)
         shadow = closed_trades(db, table="ombra")
@@ -158,7 +160,7 @@ def status():
     return clean({"pausa": main.PAUSE.exists(), "mt5": STATE["mt5"], "aggiornato": STATE["updated"],
                   "versione": STATE["versione"], "aggiornamento": STATE["aggiornamento"],
                   "avvio": notifiche.BOOT, "notifiche": notifiche.recent(),
-                  "simboli": STATE["reps"], "segnali": signals, "chiusi": trades,
+                  "simboli": STATE["reps"], "aperti": STATE["aperti"], "segnali": signals, "chiusi": trades,
                   "confronto": confronto(trades, shadow, weak)})
 
 
@@ -179,12 +181,14 @@ def signals_csv():
     out = io.StringIO()
     w = csv.writer(out, delimiter=";", lineterminator="\r\n")
     w.writerow(["Creato (UTC)", "Simbolo", "Direzione", "Tipo", "Punteggio", "Entrata", "Stop loss", "TP1", "TP2", "Lotti",
-                "Stato", "Chiuso (UTC)", "Risultato in R", "Motivo"])
+                "Stato", "Chiuso (UTC)", "Risultato in R", "Fiducia %", "Motivo", "Nota dell'AI"])
     for r in rows:
         d = json.loads(r["data"])
         w.writerow([day(r["created_utc"]), r["symbol"], "Compra" if r["direction"] == "BUY" else "Vendi", r["tipo"],
                     n(d.get("score")), n(r["entry"]), n(r["stop_loss"]), n(r["tp1"]), n(r["tp2"]), n(r["lots"]),
-                    STATI.get(r["status"], r["status"]), day(r["closed_utc"]), n(r["result_r"]), "; ".join(d.get("reasons", []))])
+                    STATI.get(r["status"], r["status"]), day(r["closed_utc"]), n(r["result_r"]),
+                    c["pct"] if isinstance(c := d.get("confidence"), dict) else "", "; ".join(d.get("reasons", [])),
+                    (d.get("ai_note") or "").lstrip("=+-@ ")])  # testo libero: Excel non deve leggerlo come formula
     return "\ufeff" + out.getvalue()  # con il BOM Excel legge bene gli accenti
 
 

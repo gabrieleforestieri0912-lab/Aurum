@@ -8,6 +8,7 @@
 Kill-switch: crea un file chiamato PAUSA nella cartella (o scrivi /pausa al bot).
 """
 import argparse
+import json
 import logging
 import sys
 import time
@@ -59,6 +60,28 @@ def announce(text):
     notifiche.add("evento", text)
 
 
+def add_ai_note(db, sig, table, rep, cfg):
+    """Considerazioni dell'AI salvate dentro il segnale. False se l'AI e' spenta o non risponde."""
+    ai = cfg["ai"]
+    note = ai["enabled"] and ai_brief.safe(ai_brief.explain_signal, report_text(rep), tg.format_signal(sig), ai)
+    if note:
+        sig["ai_note"] = note
+        storage.set_data(db, sig, table)
+    return bool(note)
+
+
+def retry_ai_notes(db, cfg, reps):
+    """Segnali ancora validi rimasti senza nota (AI non disponibile al momento dell'invio): si riprova a ogni ciclo."""
+    by_symbol = {r["symbol"]: r for r in reps if "error" not in r}
+    for table in ("signals", "deboli"):
+        for s in storage.open_signals(db, table):
+            sig = json.loads(s["data"])
+            if (sig.get("ai_note") or s["symbol"] not in by_symbol or s["valid_until_utc"] < storage.now_iso()
+                    or not add_ai_note(db, sig, table, by_symbol[s["symbol"]], cfg)):
+                continue
+            announce(f"Nota dell'AI sul segnale {s['symbol']} {s['direction']}: {sig['ai_note']}")
+
+
 def run_once(cfg, db, send=True, echo=True):
     """echo=False: niente report a video (l'interfaccia li mostra nella pagina)."""
     news_ai.update(db, cfg["news"], cfg["ai"])
@@ -81,11 +104,8 @@ def run_once(cfg, db, send=True, echo=True):
         why = f"punteggio piu' alto ({best['total']:+.0f})" + (
             f" tra {len(cands)} setup validi" if len(cands) > 1 else "")
         storage.save_signal(db, best[kind], table)
+        add_ai_note(db, best[kind], table, best, cfg)
         msg = tg.format_signal(best[kind], why)
-        ai = cfg["ai"]
-        comment = ai["enabled"] and ai_brief.safe(ai_brief.explain_signal, report_text(best), msg, ai)
-        if comment:
-            msg += f"\n\nCommento AI: {comment}"
         announce(msg)
         if echo:
             print("\n" + msg)
@@ -94,6 +114,8 @@ def run_once(cfg, db, send=True, echo=True):
         storage.save_signal(db, shadows[0], "ombra")
     if send:
         engine.track(db, cfg, announce)
+        if not cands:  # nel ciclo di un segnale nuovo l'AI e' gia' stata chiamata
+            retry_ai_notes(db, cfg, reps)
     return reps
 
 
@@ -152,10 +174,14 @@ def main():
     loop(cfg, db)
 
 
-def loop(cfg, db, on_reps=None, wake=None, stop=None, echo=True):
+def loop(cfg, db, on_reps=None, wake=None, stop=None, echo=True, on_open=None):
     """Ciclo continuo. on_reps riceve ogni analisi (per l'interfaccia); wake.set() forza un'analisi subito.
     stop() viene chiamata alla fine di ogni ciclo: se vale True il ciclo finisce (riavvio dopo un aggiornamento).
-    echo=False: niente report a video, come in run_once."""
+    echo=False: niente report a video, come in run_once.
+    on_open riceve i segnali aperti con prezzo e risultato attuali, dopo ogni analisi e poi ogni minuto."""
+    def refresh():
+        if on_open:
+            on_open(engine.open_state(db))
     tg.send(f"Sistema avviato (versione {aggiorna.version()}). Comandi: /stato /ultimo /analisi [simbolo] /pausa /riprendi")
     last_brief = None
     while True:
@@ -172,15 +198,19 @@ def loop(cfg, db, on_reps=None, wake=None, stop=None, echo=True):
                 if text:
                     announce(f"Briefing AI del {now:%d/%m}\n\n{text}")
                 last_brief = now.date()
+        refresh()
         if stop and stop():
             return
-        for _ in range(cfg["loop_minutes"] * 6):  # controlla i comandi ogni 10 secondi
+        for k in range(1, cfg["loop_minutes"] * 6 + 1):  # controlla i comandi ogni 10 secondi
             if wake and wake.wait(10):
                 wake.clear()
                 break
             if not wake:
                 time.sleep(10)
             handle_commands(db, cfg)
+            if k % 6 == 0:  # TP, stop e invalidazione si vedono entro un minuto, non al ciclo dopo
+                engine.track(db, cfg, announce)
+                refresh()
 
 
 if __name__ == "__main__":

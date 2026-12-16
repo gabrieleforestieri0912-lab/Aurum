@@ -54,6 +54,13 @@ def save_signal(c, s, table="signals"):
     c.commit()
 
 
+def set_data(c, s, table="signals"):
+    """Riscrive il contenuto completo del segnale (nota dell'AI, invalidazione) senza toccarne lo stato."""
+    assert table in TABLES
+    c.execute(f"update {table} set data=? where id=?", (json.dumps(s, ensure_ascii=False), s["id"]))
+    c.commit()
+
+
 def set_status(c, sid, status, note="", result_r=None, final=False, table="signals"):
     assert table in TABLES
     t = now_iso()

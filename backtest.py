@@ -197,6 +197,21 @@ def stats(tr, years=None):
             "sharpe": round(R.mean() / R.std() * np.sqrt(len(R) / years), 2) if R.std() else 0.0}
 
 
+BANDS = (10, 35, 50)  # |punteggio| minimo di ogni fascia
+
+
+def confidence(tr):
+    """Fiducia mostrata nei segnali: per fascia di punteggio, % di operazioni chiuse in guadagno (vinte) e
+    % che servirebbe per andare in pari con le vincite e le perdite medie osservate (pari)."""
+    out = []
+    for lo, hi in zip(BANDS, (*BANDS[1:], 101)):
+        R = tr.R[tr.score.abs().between(lo, hi, inclusive="left")] if len(tr) else tr
+        if len(R) >= 50:  # con meno operazioni la percentuale e' quasi solo caso
+            win, loss = R[R > 0].mean(), -R[R <= 0].mean()
+            out.append({"da": lo, "n": len(R), "vinte": round(100 * (R > 0).mean()), "pari": round(100 * loss / (win + loss))})
+    return out
+
+
 def with_params(cfg, p):
     c = copy.deepcopy(cfg)
     c["signal_threshold"] = p["signal_threshold"]
@@ -338,6 +353,7 @@ def main():
     out_params = {"simbolo": sym, "creato_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                   "fonte_dati": source, "periodo": f"{m15.time.iloc[0]:%Y-%m-%d} - {m15.time.iloc[-1]:%Y-%m-%d}",
                   "fuori_campione": s, "fuori_campione_con_ml": s_ml, "criteri_superati": bool(ok), "attivo": bool(ok),
+                  "fiducia": confidence(simulate(m15, feat, {**cfg, "signal_threshold": BANDS[0]}, point, digits)),
                   **(best or {}), "ml": None}
     if best and ml_better:
         out_params["ml"] = train_model(simulate(m15, feat, with_params(cfg, best), point, digits), cfg)

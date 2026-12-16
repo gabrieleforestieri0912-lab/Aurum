@@ -94,6 +94,11 @@ svg.bilancia { width: 100%; height: auto; display: block; overflow: visible; }
 .livelli dt { color: var(--nebbia); font-size: .85rem; }
 .livelli dd { margin: 0; font-size: 1.15rem; }
 .segnale .debole { margin: 0 0 .8rem; color: var(--ambra); }
+.fiducia { display: flex; align-items: center; gap: .9rem; margin: 0 0 .9rem; }
+.fiducia b { font-size: 2.6rem; font-weight: 300; line-height: 1; }
+.fiducia.sotto b { color: var(--ambra); }
+.nota { margin: .9rem 0 0; padding-top: .8rem; border-top: 1px solid var(--filo); white-space: pre-line; }
+.adesso { margin: 0 0 .8rem; }
 .motivi { margin: .9rem 0 0; padding-left: 1.1rem; color: var(--nebbia); }
 
 .moduli { margin-top: 1.6rem; display: grid; gap: .45rem; }
@@ -240,6 +245,49 @@ function grafico(sym) {
   $("grafico").innerHTML = `<iframe title="Grafico ${esc(sym)} da TradingView" src="https://s.tradingview.com/widgetembed/?${q}"></iframe>`;
 }
 
+const STATI = { active: "Aperto", tp1_hit: "TP1 preso, stop a pareggio" };
+
+function fiducia(s) {
+  const c = s.confidence;
+  if (s.ml_probability) return `<p class="fiducia"><b>${Math.round(s.ml_probability * 100)}%</b><span>Fiducia: probabilità di chiudere in guadagno stimata dal filtro ML</span></p>`;
+  if (!c?.pct) return `<p class="fiducia"><b>–</b><span>Fiducia non stimabile: pochi segnali simili nello storico</span></p>`;
+  return `<p class="fiducia ${c.pct < c.pari ? "sotto" : ""}"><b>${c.pct}%</b><span>Fiducia: probabilità di chiudere in guadagno, da ${c.n} segnali simili nello storico. Per andare in pari serve il ${c.pari}%.${c.pct < c.pari ? " Nello storico questo tipo di segnale ha perso." : ""}</span></p>`;
+}
+
+// un segnale: aperto (con prezzo e risultato aggiornati ogni minuto) oppure appena trovato ma non inviato
+function scheda(s) {
+  const d = s.digits;
+  const notizie = s.news?.length ? `
+      <p style="margin:.9rem 0 .2rem">Notizie valutate dall'AI: ${segno(s.scores.news)}</p>
+      <ul class="motivi" style="margin-top:0">${s.news.map(x => `<li><span class="${x.direzione > 0 ? "su" : x.direzione < 0 ? "giu" : ""}">${esc(x.tema)}, ${esc(x.impatto)}</span>, importanza ${x.importanza}/5: ${esc(x.headline)} (${esc(x.source)}, ${ora(x.published_utc)}). ${esc(x.motivo)}</li>`).join("")}</ul>`
+    : s.news_note ? `<p class="quiet" style="margin:.9rem 0 0">Notizie non considerate: ${esc(s.news_note.replace("notizie: ", ""))}</p>` : "";
+  const aperto = !!s.updated;
+  const adesso = aperto ? `
+      <p class="adesso">${STATI[s.status] || esc(s.status)}${s.now_r == null ? "" : `, ora a ${num(s.price, d)}: <span class="${s.now_r > 0 ? "su" : "giu"}">${r(s.now_r)}</span>`}
+        <span class="quiet">(aggiornato alle ${new Date(s.updated).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })})</span></p>
+      ${s.invalidated_at ? `<p class="debole">Scenario non più valido dal ${ora(s.invalidated_at)}: valuta se uscire prima dello stop.</p>` : ""}
+      ${s.expired ? `<p class="debole">Entrata scaduta: se non sei già dentro, non entrare più.</p>` : ""}`
+    : `<p class="quiet adesso">Non inviato: in questo ciclo è partito un segnale più forte, oppure l'invio è in corso.</p>`;
+  return `<div class="segnale ${s.direction}">
+      ${s.weak ? `<p class="debole">Segnale debole: punteggio ${segno(s.score)}, sotto la soglia di ${s.threshold}. I lotti sono calcolati su un rischio dimezzato. Puoi saltarlo.</p>` : ""}
+      <p class="dir ${s.direction === "BUY" ? "su" : "giu"}">${s.direction === "BUY" ? "Compra" : "Vendi"} ${esc(s.symbol)} a mercato</p>
+      ${fiducia(s)}${adesso}
+      <dl class="livelli">
+        <div><dt>Entrata</dt><dd>${num(s.entry, d)}</dd></div>
+        <div><dt>Stop loss</dt><dd>${num(s.status === "tp1_hit" ? s.entry : s.stop_loss, d)}</dd></div>
+        <div><dt>TP1 (2 R)</dt><dd>${num(s.take_profits[0], d)}</dd></div>
+        <div><dt>TP2 (4 R)</dt><dd>${num(s.take_profits.at(-1), d)}</dd></div>
+        <div><dt>Lotti</dt><dd>${s.lots ?? "–"}</dd></div>
+        <div><dt>Valido fino alle</dt><dd>${ora(s.valid_until_utc)}</dd></div>
+      </dl>
+      ${s.ai_note ? `<p class="nota"><b>Nota dell'AI.</b> ${esc(s.ai_note.replace(/\n+/g, "\n"))}</p>`
+        : aperto && !s.expired ? `<p class="nota quiet">Nota dell'AI non ancora disponibile: Aurum riprova al prossimo ciclo.</p>` : ""}
+      <ul class="motivi">${s.reasons.map(m => `<li>${esc(m)}</li>`).join("")}</ul>${notizie}
+    </div>`;
+}
+
+const apertiDi = sym => (dati?.aperti || []).filter(s => s.symbol === sym);
+
 function fuoco(rep, soglia) {
   $("f-simbolo").textContent = rep.symbol;
   if (rep.error) {  // il motivo e' nelle notifiche, non fisso nella pagina
@@ -249,7 +297,8 @@ function fuoco(rep, soglia) {
     $("f-previsione").textContent = "Analisi non disponibile per ora: il motivo è nelle notifiche";
     $("lancetta").style.transform = "translateX(300px)";
     $("soglia").textContent = "";
-    ["f-segnale", "f-moduli", "f-tecnica", "f-eventi"].forEach(i => $(i).innerHTML = "");
+    ["f-moduli", "f-tecnica", "f-eventi"].forEach(i => $(i).innerHTML = "");
+    $("f-segnale").innerHTML = apertiDi(rep.symbol).map(scheda).join("");
     return;
   }
   const d = rep.digits;
@@ -264,25 +313,10 @@ function fuoco(rep, soglia) {
   $("soglia").textContent = deb == null ? `Un segnale è possibile solo nelle zone colorate, oltre ±${soglia}.`
     : `Nelle zone colorate, oltre ±${soglia}, può arrivare un segnale pieno. Da ±${deb} a ±${soglia} solo un segnale debole.`;
 
-  const s = rep.signal || rep.weak;
-  const notizie = s?.news?.length ? `
-      <p style="margin:.9rem 0 .2rem">Notizie valutate dall'AI: ${segno(s.scores.news)}</p>
-      <ul class="motivi" style="margin-top:0">${s.news.map(x => `<li><span class="${x.direzione > 0 ? "su" : x.direzione < 0 ? "giu" : ""}">${esc(x.tema)}, ${esc(x.impatto)}</span>, importanza ${x.importanza}/5: ${esc(x.headline)} (${esc(x.source)}, ${ora(x.published_utc)}). ${esc(x.motivo)}</li>`).join("")}</ul>`
-    : s?.news_note ? `<p class="quiet" style="margin:.9rem 0 0">Notizie non considerate: ${esc(s.news_note.replace("notizie: ", ""))}</p>` : "";
-  $("f-segnale").innerHTML = s ? `
-    <div class="segnale ${s.direction}">
-      ${s.weak ? `<p class="debole">Segnale debole: punteggio ${segno(s.score)}, sotto la soglia di ${s.threshold}. I lotti sono calcolati su un rischio dimezzato. Puoi saltarlo.</p>` : ""}
-      <p class="dir ${s.direction === "BUY" ? "su" : "giu"}">${s.direction === "BUY" ? "Compra" : "Vendi"} ${esc(s.symbol)} a mercato</p>
-      <dl class="livelli">
-        <div><dt>Entrata</dt><dd>${num(s.entry, d)}</dd></div>
-        <div><dt>Stop loss</dt><dd>${num(s.stop_loss, d)}</dd></div>
-        <div><dt>TP1 (2 R)</dt><dd>${num(s.take_profits[0], d)}</dd></div>
-        <div><dt>TP2 (4 R)</dt><dd>${num(s.take_profits.at(-1), d)}</dd></div>
-        <div><dt>Lotti</dt><dd>${s.lots ?? "–"}</dd></div>
-        <div><dt>Valido fino alle</dt><dd>${ora(s.valid_until_utc)}</dd></div>
-      </dl>
-      <ul class="motivi">${s.reasons.map(m => `<li>${esc(m)}</li>`).join("")}</ul>${notizie}
-    </div>` : `<div class="segnale"><p style="margin:0">Nessun segnale ora: ${esc(rep.no_signal || "condizioni non soddisfatte")}.</p></div>`;
+  const aperti = apertiDi(rep.symbol), nuovo = rep.signal || rep.weak;
+  const schede = [...aperti, ...(nuovo && !aperti.length ? [nuovo] : [])];
+  $("f-segnale").innerHTML = schede.map(scheda).join("")
+    || `<div class="segnale"><p style="margin:0">Nessun segnale ora: ${esc(rep.no_signal || "condizioni non soddisfatte")}.</p></div>`;
 
   $("f-moduli").innerHTML = Object.entries(rep.scores).map(([k, v]) => {
     const w = v == null ? 0 : Math.abs(v) / 2, left = v < 0 ? 50 - w : 50;
@@ -310,12 +344,18 @@ function fuoco(rep, soglia) {
     <ul style="margin:0;padding-left:1.1rem">${ev.slice(0, 4).map(e => `<li>${ora(e.time_utc)}: ${esc(e.country)} ${esc(e.title)}</li>`).join("")}</ul>` : "";
 }
 
+function etichetta(rep) {
+  const a = apertiDi(rep.symbol)[0], s = a || rep.signal || rep.weak, verso = s?.direction === "BUY" ? "compra" : "vendi";
+  if (a) return `Segnale${a.weak ? " debole" : ""} aperto: ${verso}${a.now_r == null ? "" : ", " + r(a.now_r)}`;
+  return rep.error ? "non disponibile" : s ? `Segnale${s.weak ? " debole" : ""}: ${verso}` : rep.bias;
+}
+
 function mercati(reps) {
   $("mercati").innerHTML = reps.map(rep => `
     <button type="button" class="mercato" aria-pressed="${rep.symbol === scelto}" data-s="${esc(rep.symbol)}">
       <span>${esc(rep.symbol)}</span>
       <span class="num ${rep.total > 10 ? "su" : rep.total < -10 ? "giu" : ""}">${rep.error ? "–" : segno(rep.total)}</span>
-      <span class="quiet">${rep.error ? "non disponibile" : rep.signal || rep.weak ? (rep.signal ? "Segnale: " : "Segnale debole: ") + ((rep.signal || rep.weak).direction === "BUY" ? "compra" : "vendi") : rep.bias}</span>
+      <span class="quiet">${etichetta(rep)}</span>
     </button>`).join("") || `<p class="vuoto">La prima analisi arriva entro pochi minuti dal collegamento ai prezzi.</p>`;
   document.querySelectorAll(".mercato").forEach(b => b.onclick = () => { scelto = b.dataset.s; disegna(); });
 }
@@ -359,9 +399,9 @@ function confronto(c) {
 function tabelle(d) {
   const st = { active: "aperto", tp1_hit: "TP1 preso", tp2_hit: "TP2 preso", stopped: "stop", expired: "scaduto", breakeven: "pareggio" };
   $("segnali").innerHTML = d.segnali.length ? `<table><thead><tr><th>Creato</th><th>Simbolo</th><th>Direzione</th>
-    <th class="n">Entrata</th><th class="n">Stop</th><th class="n">TP2</th><th>Stato</th><th class="n">Risultato</th></tr></thead><tbody>
+    <th class="n">Entrata</th><th class="n">Stop</th><th class="n">TP2</th><th class="n">Fiducia</th><th>Stato</th><th class="n">Risultato</th></tr></thead><tbody>
     ${d.segnali.map(s => `<tr><td>${ora(s.created_utc)}</td><td>${esc(s.symbol)}</td><td>${s.direction === "BUY" ? "Compra" : "Vendi"}${s.debole ? " (debole)" : ""}</td>
-      <td class="n">${s.entry}</td><td class="n">${s.stop_loss}</td><td class="n">${s.tp2}</td><td>${st[s.status] || esc(s.status)}</td>
+      <td class="n">${s.entry}</td><td class="n">${s.stop_loss}</td><td class="n">${s.tp2}</td><td class="n">${s.fiducia == null ? "–" : s.fiducia + "%"}</td><td>${st[s.status] || esc(s.status)}</td>
       <td class="n ${s.result_r > 0 ? "su" : s.result_r < 0 ? "giu" : ""}">${s.result_r == null ? "–" : r(s.result_r)}</td></tr>`).join("")}
     </tbody></table>` : `<p class="vuoto">Nessun segnale finora. Aurum ne invia uno solo quando punteggio, trigger e filtri sono tutti d'accordo.</p>`;
 }

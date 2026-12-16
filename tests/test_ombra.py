@@ -69,7 +69,7 @@ def test_both_fire_when_macro_agrees_and_tables_stay_apart(monkeypatch):
     assert rep["signal"]["direction"] == rep["shadow"]["direction"] == "BUY"
     text = tg.format_signal(rep["signal"])
     assert f"Forza del punteggio: {rep['total']:.0f} su 100" in text and "Confidenza" not in text
-    assert "filtro ML: 62%" in tg.format_signal({**rep["signal"], "ml_probability": 0.62})
+    assert "FIDUCIA: 62%" in tg.format_signal({**rep["signal"], "ml_probability": 0.62})
     storage.save_signal(db, rep["signal"])
     storage.save_signal(db, rep["shadow"], "ombra")
     storage.set_status(db, rep["shadow"]["id"], "stopped", result_r=-1.0, final=True, table="ombra")
