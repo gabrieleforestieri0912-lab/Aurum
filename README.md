@@ -126,7 +126,8 @@ Un modulo senza dati (chiave mancante) esce dalla media e il report lo dice.
 
 ## Installazione (Windows)
 
-Requisiti: **Windows 10/11**, **Python 3.10+ a 64 bit** (il pacchetto `MetaTrader5` esiste solo per Windows) e Git.
+Requisiti: **Windows 10/11**, **Python dalla 3.10 alla 3.14 a 64 bit** (consigliato 3.12: per Python 3.15 il
+pacchetto `MetaTrader5` non esiste ancora e `pip` risponde "No matching distribution found") e Git.
 
 ```powershell
 git clone https://github.com/gabrieleforestieri0912-lab/Aurum.git
@@ -140,8 +141,10 @@ cd Aurum
    (`XAUUSD`, `GOLD`, `XAUUSD.m`…): correggilo in `config.yaml`.
 3. Installa le librerie:
    ```powershell
-   pip install -r requirements.txt
+   py -3.12 -m venv .venv
+   .venv\Scripts\python -m pip install -r requirements.txt
    ```
+   Nei comandi più sotto usa `.venv\Scripts\python` al posto di `python`.
 4. Copia `.env.example` in `.env` e metti le chiavi (tutte gratuite tranne Claude, che costa
    pochi centesimi per ciclo di notizie). Per Claude puoi anche usare `ant auth login` invece della chiave.
 
