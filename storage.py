@@ -27,6 +27,8 @@ create table if not exists deboli (
   id text primary key, created_utc text, symbol text, direction text, status text,
   entry real, stop_loss real, tp1 real, tp2 real, lots real, valid_until_utc text,
   closed_utc text, result_r real, data text);
+create table if not exists notifiche (
+  id integer primary key, livello text, testo text, ora text, ultima text, volte int);
 create table if not exists signal_events (signal_id text, time_utc text, status text, note text);
 """
 

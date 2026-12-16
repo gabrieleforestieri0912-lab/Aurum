@@ -6,7 +6,9 @@ Gira solo sul computer del cliente: il server ascolta su 127.0.0.1, non e' raggi
 Usa lo stesso ciclo di main.py (stesse analisi, stessi segnali su Telegram).
 Aperto da "Avvia Aurum" (aggiorna.py) si aggiorna anche mentre gira: vedi update_check.
 """
+import csv
 import html
+import io
 import json
 import logging
 import math
@@ -147,7 +149,7 @@ def status():
         signals = [dict(r) for r in db.execute(
             "select id, created_utc, symbol, direction, status, entry, stop_loss, tp1, tp2, lots, result_r, 0 as debole from signals "
             "union all select id, created_utc, symbol, direction, status, entry, stop_loss, tp1, tp2, lots, result_r, 1 from deboli "
-            "order by created_utc desc limit 40")]
+            "order by created_utc desc limit 500")]
         trades = closed_trades(db)
         shadow = closed_trades(db, table="ombra")
         weak = closed_trades(db, table="deboli")
@@ -158,6 +160,32 @@ def status():
                   "avvio": notifiche.BOOT, "notifiche": notifiche.recent(),
                   "simboli": STATE["reps"], "segnali": signals, "chiusi": trades,
                   "confronto": confronto(trades, shadow, weak)})
+
+
+STATI = {"active": "aperto", "tp1_hit": "TP1 preso", "tp2_hit": "TP2 preso", "stopped": "stop",
+         "breakeven": "pareggio", "expired": "scaduto"}
+
+
+def signals_csv():
+    """Tutti i segnali inviati, per Excel italiano: separatore ; e virgola decimale."""
+    db = storage.conn()
+    try:
+        rows = db.execute("select *, 'pieno' as tipo from signals union all select *, 'debole' from deboli "
+                          "order by created_utc desc").fetchall()
+    finally:
+        db.close()
+    n = lambda v: "" if v is None else str(v).replace(".", ",")
+    day = lambda iso: iso[:16].replace("T", " ") if iso else ""
+    out = io.StringIO()
+    w = csv.writer(out, delimiter=";", lineterminator="\r\n")
+    w.writerow(["Creato (UTC)", "Simbolo", "Direzione", "Tipo", "Punteggio", "Entrata", "Stop loss", "TP1", "TP2", "Lotti",
+                "Stato", "Chiuso (UTC)", "Risultato in R", "Motivo"])
+    for r in rows:
+        d = json.loads(r["data"])
+        w.writerow([day(r["created_utc"]), r["symbol"], "Compra" if r["direction"] == "BUY" else "Vendi", r["tipo"],
+                    n(d.get("score")), n(r["entry"]), n(r["stop_loss"]), n(r["tp1"]), n(r["tp2"]), n(r["lots"]),
+                    STATI.get(r["status"], r["status"]), day(r["closed_utc"]), n(r["result_r"]), "; ".join(d.get("reasons", []))])
+    return "\ufeff" + out.getvalue()  # con il BOM Excel legge bene gli accenti
 
 
 def fmt_r(v):
@@ -179,10 +207,9 @@ def report(month):
         db.close()
     df = pd.DataFrame(tr)
     s = backtest.stats(df.rename(columns={"result_r": "R"}).assign(time=pd.to_datetime(df.closed_utc, format="ISO8601"))) if tr else {}
-    esiti = {"stopped": "stop", "tp2_hit": "TP2 preso", "tp1_hit": "TP1 preso", "breakeven": "pareggio", "expired": "scaduto"}
     rows = "".join(f"<tr><td>{t['closed_utc'][8:10]}/{t['closed_utc'][5:7]}</td><td>{t['symbol']}</td>"
                    f"<td>{'Compra' if t['direction'] == 'BUY' else 'Vendi'}</td>"
-                   f"<td>{html.escape(esiti.get(t['status'], t['status']))}</td><td class=n>{fmt_r(t['result_r'] or 0)}</td></tr>" for t in tr)
+                   f"<td>{html.escape(STATI.get(t['status'], t['status']))}</td><td class=n>{fmt_r(t['result_r'] or 0)}</td></tr>" for t in tr)
     bt = []
     for p in sorted((HERE / "parametri").glob("*.json")):
         d = json.loads(p.read_text(encoding="utf-8"))
@@ -226,11 +253,13 @@ def tabella_confronto(c):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def send(self, code, body, ctype):
+    def send(self, code, body, ctype, filename=None):
         data = body.encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", f"{ctype}; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
+        if filename:
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.end_headers()
         self.wfile.write(data)
 
@@ -242,6 +271,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, (HERE / "gui" / "aurum.svg").read_text(encoding="utf-8"), "image/svg+xml")
         elif u.path == "/api/stato":
             self.send(200, json.dumps(status(), ensure_ascii=False), "application/json")
+        elif u.path == "/segnali.csv":
+            self.send(200, signals_csv(), "text/csv", "segnali_aurum.csv")
         elif u.path == "/report":
             month = parse_qs(u.query).get("mese", [datetime.now(timezone.utc).strftime("%Y-%m")])[0]
             try:
@@ -306,4 +337,5 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
                         handlers=[logging.FileHandler("sistema.log", encoding="utf-8"), notifiche.LogHandler()])
     logging.captureWarnings(True)  # avvisi delle librerie (pandas...) nel registro, non a video
+    notifiche.load()  # quelle salvate prima di questo avvio
     sys.exit(serve(settings.load(HERE / "config.yaml")))

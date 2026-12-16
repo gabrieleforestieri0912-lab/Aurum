@@ -64,7 +64,8 @@ Cosa mostra: punteggio e previsione per ogni simbolo, segnale attivo con entrata
 dettagli tecnici (bid/ask, spread, ATR M15, struttura per timeframe, livelli chiave e pivot),
 grafico TradingView, risultati dei segnali chiusi in R e storico dei segnali. La verifica sullo storico sta nel report del mese.
 Pulsanti: aggiorna ora, pausa/ripresa dei segnali, report del mese (si stampa o salva in PDF dal browser),
-notifiche.
+notifiche, storico dei segnali per Excel. Segnali e notifiche restano salvati in `trading.db`, nella cartella di
+Aurum: chiuderlo o aggiornarlo non li cancella. Per una copia di sicurezza basta copiare quel file.
 
 **Notifiche.** Gli stessi messaggi di Telegram (segnali con commento AI, TP e stop raggiunti, briefing)
 e gli errori (prezzi non disponibili, chiavi sbagliate, notizie non lette) compaiono in basso a destra

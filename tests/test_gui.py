@@ -94,3 +94,17 @@ def test_new_version_closes_the_server_with_the_restart_code(updates, monkeypatc
     monkeypatch.setattr(gui.main, "loop", lambda *a, **k: None)  # il ciclo finisce = versione nuova scaricata
     monkeypatch.setattr(gui.storage, "conn", lambda: None)
     assert gui.serve({}, open_browser=False) == aggiorna.RESTART
+
+
+def test_signal_history_for_excel(tmp_path, monkeypatch):
+    monkeypatch.setattr(storage, "DB", str(tmp_path / "t.db"))
+    db = storage.conn()
+    sig = dict(id="a", created_at_utc="2026-11-03T10:00:00+00:00", symbol="XAUUSD", direction="BUY", status="active",
+               entry=3700.5, stop_loss=3690.0, take_profits=[3721.5, 3742.5], lots=0.1, valid_until_utc="", score=41.2,
+               reasons=["BOS rialzista", "H4 a favore"])
+    storage.save_signal(db, sig)
+    storage.save_signal(db, {**sig, "id": "b", "created_at_utc": "2026-11-04T10:00:00+00:00", "score": 20}, "deboli")
+    storage.set_status(db, "a", "stopped", result_r=-1.0, final=True)
+    head, weak, full = gui.signals_csv().strip().split("\r\n")
+    assert head.startswith("﻿Creato (UTC);Simbolo") and weak.split(";")[3] == "debole"
+    assert full.startswith("2026-11-03 10:00;XAUUSD;Compra;pieno;41,2;3700,5;3690,0;") and ";stop;" in full and ";-1,0;" in full

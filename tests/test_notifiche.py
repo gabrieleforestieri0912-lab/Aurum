@@ -84,3 +84,27 @@ def test_update_results_worth_knowing_become_notifications():
     gui.notify_update("Aggiornamento bloccato da modifiche locali a config.yaml. ...")
     assert [(n["livello"], n["testo"][:30]) for n in notifiche.recent()] == [
         ("evento", "Aurum aggiornato alla versione"), ("avviso", "Aggiornamento bloccato da modi")]
+
+
+def test_notifications_survive_a_restart(tmp_path, monkeypatch):
+    monkeypatch.setattr(notifiche.storage, "DB", str(tmp_path / "t.db"))
+    monkeypatch.setattr(notifiche, "_save", False)
+    monkeypatch.setattr(notifiche, "_ids", notifiche._ids)
+    notifiche.load()
+    first = notifiche.add("evento", "XAUUSD BUY: TP1 raggiunto")
+    notifiche.add("errore", "MT5 chiuso")
+    notifiche.add("errore", "richiesta a http://x/?token=segreto123 fallita")
+    notifiche.add("errore", "MT5 chiuso")
+    before = notifiche.recent()
+    notifiche.clear()  # Aurum chiuso e riaperto
+    notifiche.load()
+    assert notifiche.recent() == before and before[1]["volte"] == 2
+    assert "segreto123" not in str(before)
+    # un problema ancora presente dopo il riavvio si notifica di nuovo, con un numero che prosegue
+    assert notifiche.add("errore", "MT5 chiuso") == first + 3
+
+
+def test_unwritable_database_does_not_stop_aurum(tmp_path, monkeypatch):
+    monkeypatch.setattr(notifiche.storage, "DB", str(tmp_path / "manca" / "t.db"))
+    monkeypatch.setattr(notifiche, "_save", True)
+    assert notifiche.add("evento", "XAUUSD BUY") and len(notifiche.recent()) == 1

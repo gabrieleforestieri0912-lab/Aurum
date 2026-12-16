@@ -124,6 +124,7 @@ th, td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--
 th { font-weight: 600; color: var(--nebbia); }
 td.n, th.n { text-align: right; }
 .scorre { overflow-x: auto; }
+.scorre.alta { max-height: 28rem; overflow-y: auto; }
 .vuoto { color: var(--nebbia); padding: 1rem 0; }
 footer { color: var(--nebbia); font-size: .85rem; padding: 0 2rem 2rem; max-width: 70ch; }
 
@@ -205,7 +206,9 @@ footer { color: var(--nebbia); font-size: .85rem; padding: 0 2rem 2rem; max-widt
 
   <section>
     <h2>Segnali inviati</h2>
-    <div class="scorre" id="segnali"></div>
+    <p class="quiet" style="max-width:70ch;margin-top:0">Lo storico resta salvato su questo computer anche quando chiudi Aurum.</p>
+    <p><a class="btn" href="/segnali.csv" download>Scarica per Excel</a></p>
+    <div class="scorre alta" id="segnali" tabindex="0" role="region" aria-label="Storico dei segnali"></div>
   </section>
 </main>
 <footer>1 R è la perdita se il prezzo colpisce lo stop loss. Aurum produce segnali da valutare: non apre ordini e non è consulenza finanziaria. Risultati passati e backtest non garantiscono risultati futuri.
@@ -402,8 +405,7 @@ function toast(livello, testo) {
 function notifiche(d) {
   const lista = d.notifiche || [];
   // prima lettura, o Aurum riaperto: a comparsa solo le notifiche degli ultimi 2 minuti, le altre nello storico
-  const nuove = d.avvio !== avvio ? lista.filter(n => Date.now() - new Date(n.ora) < 120000)
-                                  : lista.filter(n => n.id > ultima);
+  const nuove = lista.filter(n => n.id > ultima && (d.avvio === avvio || Date.now() - new Date(n.ora) < 120000));
   avvio = d.avvio;
   ultima = Math.max(0, ...lista.map(n => n.id));
   nuove.forEach(n => toast(n.livello, n.testo));
@@ -417,7 +419,7 @@ function storico() {
   $("p-lista").innerHTML = lista.length ? lista.map(n => `<li class="${n.livello}">
       <p class="tipo">${ora(n.ora)} · ${TIPI[n.livello]}${n.volte > 1 ? ` · ${n.volte} volte, l'ultima il ${ora(n.ultima)}` : ""}</p>
       <p class="testo">${esc(n.testo)}</p></li>`).join("")
-    : `<li class="vuoto" style="background:none;border:0">Nessuna notifica da quando Aurum è aperto. Qui arrivano segnali, TP e stop, briefing dell'AI ed eventuali errori.</li>`;
+    : `<li class="vuoto" style="background:none;border:0">Ancora nessuna notifica. Qui arrivano e restano salvati segnali, TP e stop, briefing dell'AI ed eventuali errori.</li>`;
 }
 
 function apriPannello(aperto) {
