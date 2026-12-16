@@ -16,7 +16,7 @@ import copy
 import pickle
 import sys
 import time as clock
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -40,15 +40,15 @@ def load_mt5(symbol, years, cfg):
     mt.connect()
     info = mt.symbol_info(symbol)
     off = mt.server_offset(cfg["broker_utc_offset_hours"], symbol)
-    end = datetime.now(timezone.utc)
-    rates = mt.mt5.copy_rates_range(mt.broker_name(symbol), mt.mt5.TIMEFRAME_M15, end - timedelta(days=365 * years),
-                                    end + timedelta(seconds=off))
+    # a numero di candele, non a date: 3 anni di calendario superano il limite di 100.000 barre del terminale
+    n = min(int(years * 365 * 5 / 7 * 96), mt.mt5.terminal_info().maxbars - 1)
+    rates = mt.mt5.copy_rates_from_pos(mt.broker_name(symbol), mt.mt5.TIMEFRAME_M15, 1, n)  # 1 = solo candele chiuse
     if rates is None or len(rates) == 0:
         raise SystemExit(f"Nessuno storico M15 per {symbol}: {mt.mt5.last_error()}. In MT5 apri un grafico "
                          "M15 del simbolo e scorri indietro, oppure alza 'Max barre nel grafico' nelle opzioni.")
     df = pd.DataFrame(rates)
     df["time"] = pd.to_datetime(df.time - off, unit="s", utc=True)
-    return df.iloc[:-1].reset_index(drop=True), info.point, info.digits  # l'ultima candela e' in formazione
+    return df, info.point, info.digits
 
 
 def load_csv(path):

@@ -199,7 +199,7 @@ footer { color: var(--nebbia); font-size: .85rem; padding: 0 2rem 2rem; max-widt
 
   <section>
     <h2>Le notizie e la macro aiutano?</h2>
-    <p class="quiet" style="max-width:70ch;margin-top:0">Per ogni segnale Aurum registra anche cosa avrebbe fatto la sola parte tecnica, senza inviarlo, e lo segue con le stesse regole. Il confronto dice se i dati che la parte tecnica non vede migliorano i risultati: Treasury a 2 anni e bilancio della Fed (FRED), indice del dollaro DXY e tasso reale a 10 anni, posizioni dei Managed Money sull'oro (COT della CFTC) e titoli delle notizie di Finnhub valutati dall'AI (Claude o i modelli gratuiti di xkiro.com).</p>
+    <p class="quiet" style="max-width:70ch;margin-top:0">Per ogni segnale Aurum registra anche cosa avrebbe fatto la sola parte tecnica, senza inviarlo, e lo segue con le stesse regole. Il confronto dice se i dati che la parte tecnica non vede migliorano i risultati: Treasury a 2 anni e bilancio della Fed (FRED), indice del dollaro DXY e tasso reale a 10 anni, posizioni dei Managed Money su oro e argento (COT della CFTC) e titoli delle notizie di Finnhub valutati dall'AI (Claude o i modelli gratuiti di xkiro.com).</p>
     <div class="scorre" id="confronto"></div>
   </section>
 
@@ -214,7 +214,7 @@ footer { color: var(--nebbia); font-size: .85rem; padding: 0 2rem 2rem; max-widt
 <script>
 const NOMI = { structure: "Struttura", trigger: "Trigger di entrata", dollar_yields: "Dollaro e tassi reali",
                macro: "Macro USA", news: "Notizie e geopolitica (AI)", cot: "Posizioni dei fondi" };
-const TV = { XAUUSD: "OANDA:XAUUSD", EURUSD: "FX:EURUSD", GBPUSD: "FX:GBPUSD", USDJPY: "FX:USDJPY" };
+const TV = { XAUUSD: "OANDA:XAUUSD", XAGUSD: "OANDA:XAGUSD", EURUSD: "FX:EURUSD", GBPUSD: "FX:GBPUSD", USDJPY: "FX:USDJPY" };
 const LIVELLI = { PDH: "Massimo di ieri", PDL: "Minimo di ieri", PWH: "Massimo sett. scorsa", PWL: "Minimo sett. scorsa",
                   daily_open: "Apertura di oggi", weekly_open: "Apertura della settimana",
                   asian_high: "Massimo sessione asiatica", asian_low: "Minimo sessione asiatica",
@@ -249,7 +249,7 @@ function fuoco(rep, soglia) {
     ["f-segnale", "f-moduli", "f-tecnica", "f-eventi"].forEach(i => $(i).innerHTML = "");
     return;
   }
-  const d = (rep.signal || rep.weak)?.digits ?? (rep.bid > 50 ? 2 : 5);
+  const d = rep.digits;
   $("f-prezzo").textContent = num(rep.bid, d);
   $("f-punteggio").textContent = segno(rep.total);
   $("f-punteggio").className = "punteggio " + (rep.total > 10 ? "su" : rep.total < -10 ? "giu" : "");

@@ -35,6 +35,7 @@ def test_opposite_news_cancel_out_and_dollar_sign(db):
     add(db, 1, oro="rialzista", usd="rialzista")
     add(db, 2, oro="ribassista", usd="rialzista")
     assert abs(news_ai.news_score(db, "XAUUSD", 24)[0]) < 1
+    assert abs(news_ai.news_score(db, "XAGUSD", 24)[0]) < 1  # l'argento segue la valutazione dell'oro, non il dollaro
     assert news_ai.news_score(db, "EURUSD", 24)[0] < -40 and news_ai.news_score(db, "USDJPY", 24)[0] > 40
 
 

@@ -13,7 +13,7 @@ import anthropic
 import requests
 
 import xkiro
-from macro import is_gold, usd_sign
+from macro import is_gold, is_silver, usd_sign
 from storage import now_iso
 
 log = logging.getLogger(__name__)
@@ -153,8 +153,11 @@ def unavailable(db, symbol):
 
 
 def relevant(db, symbol, lookback_hours):
-    """Notizie importanti recenti, dalla piu' influente, con la direzione per il simbolo (+1 rialzista)."""
-    sign = 1 if is_gold(symbol) else usd_sign(symbol)
+    """Notizie importanti recenti, dalla piu' influente, con la direzione per il simbolo (+1 rialzista).
+    shortcut: l'argento usa la valutazione data per l'oro (bene rifugio e tassi); la domanda industriale
+    non conta, serve un impatto_argento nello schema se il confronto sui risultati lo giustifica."""
+    metal = is_gold(symbol) or is_silver(symbol)
+    sign = 1 if metal else usd_sign(symbol)
     if sign == 0 or unavailable(db, symbol):
         return []
     now = datetime.now(timezone.utc)
@@ -164,7 +167,7 @@ def relevant(db, symbol, lookback_hours):
         age_h = max(0.0, (now - datetime.fromisoformat(r["published_utc"])).total_seconds() / 3600)
         decay = math.exp(-age_h / (24 if r["durata_stimata"] == "lunga" else 6))
         # dollaro su = EURUSD giu', USDJPY su
-        d = IMPACT[r["impatto_oro"]] if is_gold(symbol) else -IMPACT[r["impatto_usd"]] * sign
+        d = IMPACT[r["impatto_oro"]] if metal else -IMPACT[r["impatto_usd"]] * sign
         out.append({"headline": r["headline"], "source": r["source"], "published_utc": r["published_utc"],
                     "tema": r["tema"], "importanza": r["importanza"], "motivo": r["motivo"], "age_h": round(age_h, 1),
                     "direzione": d, "impatto": {1: "rialzista", -1: "ribassista", 0: "neutro"}[d],
@@ -184,7 +187,7 @@ def news_score(db, symbol, lookback_hours):
     """Media delle direzioni pesata per importanza, confidenza ed eta', da -100 a +100.
     Il +1 al denominatore e' prudenza: una notizia sola non supera mai 50, e tanti titoli sullo stesso
     fatto avvicinano al massimo senza sommarsi all'infinito."""
-    if not is_gold(symbol) and usd_sign(symbol) == 0:
+    if usd_sign(symbol) == 0:
         return None, []
     why_not = unavailable(db, symbol)
     if why_not:

@@ -4,6 +4,7 @@ import pytest
 
 import data_mt5
 import data_online as do
+import main
 
 
 class FakeTD:
@@ -129,3 +130,24 @@ def test_wrong_key_and_daily_quota_are_explained_at_once(td, monkeypatch, body, 
     with pytest.raises(RuntimeError, match=text):
         do.live_candles("XAUUSD", "M15", 400)
     assert "chiave-segreta" not in str(seen["params"]) and seen["headers"]["Authorization"] == "apikey chiave-segreta"
+
+
+def test_symbol_outside_the_free_plan_is_skipped_after_one_request(td, monkeypatch, caplog):
+    """L'argento non e' nel piano gratuito: un avviso solo, quota intatta, gli altri mercati proseguono."""
+    fake, clock = td
+    body = {"code": 404, "status": "error", "message": "This symbol is available starting with the Grow or Venture plan."}
+
+    def get(url, timeout, params, headers):
+        if params["symbol"] != "XAG/USD":
+            return fake(url, timeout, params, headers)
+        fake.calls.append(params)
+        return type("R", (), {"json": lambda self: body})()
+    monkeypatch.setattr(do.requests, "get", get)
+    monkeypatch.setattr(do, "_missing", {})
+    monkeypatch.setattr(main.news_ai, "update", lambda *a: None)
+    monkeypatch.setattr(main.engine, "analyze", lambda sym, *a: {"symbol": sym, "n": len(do.live_candles(sym, "D1", 5))})
+    cfg = {"news": {}, "ai": {}, "symbols": ["XAUUSD", "XAGUSD", "EURUSD"]}
+    for _ in range(3):
+        assert [r["symbol"] for r in main.run_once(cfg, None, send=False, echo=False)] == ["XAUUSD", "EURUSD"]
+    assert [c["symbol"] for c in fake.calls].count("XAG/USD") == 1
+    assert caplog.text.count("XAG/USD non e' compreso") == 1

@@ -1,4 +1,4 @@
-"""Oro e coppie si trovano anche se il broker li chiama in un altro modo."""
+"""Oro, argento e coppie si trovano anche se il broker li chiama in un altro modo."""
 import fnmatch
 from types import SimpleNamespace as S
 
@@ -33,3 +33,8 @@ def test_gold_mining_stock_is_not_gold(monkeypatch):
     broker(monkeypatch, ("GOLD", True), price=30.0)
     with pytest.raises(RuntimeError, match="XAUUSD non trovato"):
         mt.symbol_info("XAUUSD")
+
+
+def test_silver_is_found_under_its_other_name(monkeypatch):
+    broker(monkeypatch, ("SILVERCREST", True), ("SILVER", False), price=41.0)
+    assert mt.broker_name("XAGUSD") == "SILVER"

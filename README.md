@@ -1,10 +1,10 @@
-# Aurum: analisi oro (XAUUSD) e Forex
+# Aurum: analisi oro (XAUUSD), argento e Forex
 
 > **Avvertenza.** Aurum produce analisi e segnali a scopo informativo e di studio. Non è consulenza
 > finanziaria e non apre ordini. Il trading con leva comporta un rischio elevato di perdita:
 > ogni decisione resta tua.
 
-> **English.** Aurum analyses gold (XAUUSD) and forex pairs every five minutes: it reads prices
+> **English.** Aurum analyses gold (XAUUSD), silver (XAGUSD, MetaTrader 5 only) and forex pairs every five minutes: it reads prices
 > from MetaTrader 5, combines technical, macro and news modules (with Claude classifying the
 > headlines), and sends signals with entry, stop, targets and lot size to Telegram. It never
 > places orders. It includes a local web dashboard, backtesting and walk-forward testing.
@@ -111,7 +111,7 @@ segnale** (il migliore) su Telegram quando tutte le condizioni sono rispettate. 
    - **trigger**: su M15 BOS/CHOCH recenti, liquidity sweep di PDH/PDL/PWH/PWL/Asian High-Low, FVG
    - **macro** (FRED): Treasury 2 anni, bilancio Fed (QE/QT)
    - **dollar_yields**: DXY calcolato dalle 6 coppie del broker + tasso reale 10 anni (FRED)
-   - **cot** (solo oro): Managed Money dalla CFTC
+   - **cot** (solo oro e argento): Managed Money dalla CFTC
    - **news**: titoli Finnhub classificati da Claude (rialzista/ribassista, importanza, durata)
 3. Media pesata (pesi in `config.yaml`) → previsione rialzista / ribassista / neutra.
 4. Filtri: soglia, trigger nella stessa direzione, H4 non fortemente contrario, nessun evento
@@ -120,7 +120,8 @@ segnale** (il migliore) su Telegram quando tutte le condizioni sono rispettate. 
    Se il punteggio è sotto la soglia (35) ma almeno 10 e tutti gli altri filtri sono rispettati, parte
    un **segnale debole** (`weak_signals` in `config.yaml`): etichetta chiara, lotti calcolati sullo 0,5%
    di rischio, risultati contati a parte. `min_score: null` li spegne. Sullo storico (3 anni, sola parte
-   tecnica) quelli sull'oro rendono circa zero, quelli su EURUSD perdono.
+   tecnica) quelli sull'oro rendono circa zero, quelli su EURUSD perdono. Sull'argento
+   perdono anche i segnali pieni (−65 R su 694 operazioni fuori campione).
 5. Entrata, SL (oltre l'ultimo swing, tra 1 e 4 ATR), TP1 1:2 e TP2 1:4, lotti per l'1% di rischio
    letti dai dati del simbolo MT5. Controllo obbligatorio BUY: SL < entrata < TP, SELL: TP < entrata < SL.
 6. Segue i segnali aperti sulle candele M1: TP1 (metà chiusa, SL a break-even), TP2 o SL, con
@@ -142,7 +143,7 @@ cd Aurum
    (meglio un conto demo). Il terminale deve restare aperto: il programma legge i prezzi da lì
    (non serve abilitare il trading algoritmico, perché non apre ordini).
 2. Nel Market Watch rendi visibili i simboli di `config.yaml` e controlla che ci sia l'oro. Aurum lo trova
-   da solo anche se il broker lo chiama `GOLD` o `XAUUSDm`; se non ci riesce scrivi il nome in `config.local.yaml`.
+   da solo anche se il broker lo chiama `GOLD` o `XAUUSDm` (e l'argento `SILVER`); se non ci riesce scrivi il nome in `config.local.yaml`.
 3. Installa le librerie:
    ```powershell
    py -3.12 -m venv .venv
@@ -183,6 +184,7 @@ Differenze rispetto a Windows con MetaTrader 5:
 | | Windows con MT5 | Mac (Twelve Data) |
 | --- | --- | --- |
 | Prezzo | quello del tuo broker, dal vivo | chiusura dell'ultima candela M15 (fino a 15 minuti di ritardo); i segnali nascono comunque alla chiusura della M15 |
+| Argento (XAGUSD) | sì | no: non è nel piano gratuito, Aurum lo salta |
 | Spread | reale | fisso: 0,30 USD sull'oro, 1,2 pip sul Forex |
 | Capitale per i lotti | letto dal conto | `CAPITALE_CONTO` nel `.env`, in dollari |
 | Segnali aperti seguiti su | candele M1 | candele M15 |

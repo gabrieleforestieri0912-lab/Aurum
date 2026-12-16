@@ -43,9 +43,13 @@ def is_gold(symbol):
     return symbol.upper().startswith(("XAU", "GOLD"))
 
 
+def is_silver(symbol):
+    return symbol.upper().startswith(("XAG", "SILVER"))
+
+
 def currencies(symbol):
     s = symbol.upper()
-    if is_gold(s):
+    if is_gold(s) or is_silver(s):
         return {"USD"}
     return {s[:3], s[3:6]}
 
@@ -126,26 +130,26 @@ def dollar_yields_score(dxy, gold_close=None):
 
 
 # ---------------------------------------------------------------- COT
-def cot_gold():
-    """Managed Money sui futures oro COMEX (codice 088691), API pubblica CFTC, ultimi 3 anni."""
+def cot_net(code):
+    """Managed Money netto sui futures COMEX (088691 oro, 084691 argento), API pubblica CFTC, ultimi 3 anni."""
     def fetch():
         r = requests.get("https://publicreporting.cftc.gov/resource/72hh-3qpy.json", timeout=30, params={
-            "cftc_contract_market_code": "088691", "$order": "report_date_as_yyyy_mm_dd DESC", "$limit": 160})
+            "cftc_contract_market_code": code, "$order": "report_date_as_yyyy_mm_dd DESC", "$limit": 160})
         r.raise_for_status()
         df = pd.DataFrame(r.json())
         df["date"] = pd.to_datetime(df.report_date_as_yyyy_mm_dd)
         df["net"] = df.m_money_positions_long_all.astype(float) - df.m_money_positions_short_all.astype(float)
         return df.sort_values("date").set_index("date").net
 
-    return cached("cot:gold", 6 * 3600, fetch)
+    return cached(f"cot:{code}", 6 * 3600, fetch)
 
 
 def cot_score(symbol):
     """Contesto di fondo, non trigger: variazione del netto speculativo in 4 settimane + estremi."""
-    if not is_gold(symbol):
+    if not (is_gold(symbol) or is_silver(symbol)):
         return None, []
     try:
-        net = cot_gold()
+        net = cot_net("088691" if is_gold(symbol) else "084691")
     except Exception as e:
         log.warning("COT non disponibile: %s", e)
         return None, ["COT: non disponibile"]

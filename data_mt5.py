@@ -21,6 +21,7 @@ except ImportError:  # permette di importare il modulo (e fare i test) anche sen
 
 TF = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1": 1440, "W1": 10080}
 _offset_sec = None
+METALS = {"XAUUSD": ("GOLD", 1000), "XAGUSD": ("SILVER", 10)}  # altro nome usato dai broker, prezzo minimo credibile
 _names = {}  # nome usato in config.yaml -> nome del broker
 log = logging.getLogger(__name__)
 
@@ -53,15 +54,16 @@ def connect():
 
 def broker_name(symbol):
     """Nome del simbolo sul broker, che puo' aggiungere un suffisso (XAUUSDm, EURUSD.r) o chiamare l'oro
-    GOLD. Vince il nome esatto, poi quello gia' visibile nel Market Watch, poi il piu' corto. None se manca."""
+    GOLD e l'argento SILVER. Vince il nome esatto, poi quello gia' visibile nel Market Watch, poi il piu' corto. None se manca."""
     if symbol in _names:
         return _names[symbol]
     name = symbol if mt5.symbol_info(symbol) else None
     if not name:
         order = lambda s: (not s.visible, len(s.name))
         found = sorted(mt5.symbols_get(group=f"*{symbol}*") or [], key=order)
-        if not found and symbol.upper() == "XAUUSD":
-            found = sorted((s for s in mt5.symbols_get(group="*GOLD*") or [] if _is_spot_gold(s)), key=order)
+        metal = METALS.get(symbol.upper())
+        if not found and metal:
+            found = sorted((s for s in mt5.symbols_get(group=f"*{metal[0]}*") or [] if _is_spot(s, *metal)), key=order)
         name = found[0].name if found else None
         if name:
             log.info("%s sul tuo broker si chiama %s", symbol, name)
@@ -70,12 +72,12 @@ def broker_name(symbol):
     return name
 
 
-def _is_spot_gold(s):
+def _is_spot(s, word, min_price):
     """GOLD, GOLDm, GOLD.r... in dollari, ma non azioni come GOLDMAN o il vecchio titolo Barrick (GOLD, poche decine di $)."""
-    if not re.match(r"\W*GOLD(?![A-Z])", s.name) or s.currency_profit != "USD" or not mt5.symbol_select(s.name, True):
+    if not re.match(rf"\W*{word}(?![A-Z])", s.name) or s.currency_profit != "USD" or not mt5.symbol_select(s.name, True):
         return False
     d1 = mt5.copy_rates_from_pos(s.name, mt5.TIMEFRAME_D1, 0, 1)
-    return d1 is not None and len(d1) > 0 and d1[0]["close"] > 1000
+    return d1 is not None and len(d1) > 0 and d1[0]["close"] > min_price
 
 
 def _mt5_tf(name):

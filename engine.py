@@ -170,7 +170,7 @@ def analyze(symbol, cfg, db, now=None):
     off = mt.server_offset(cfg["broker_utc_offset_hours"], symbol)
     frames = {tf: mt.candles(symbol, tf, tcfg["bars"], off) for tf in (*HTF, tcfg["trigger_tf"])}
     tick = mt.tick(symbol)
-    rep = {"symbol": symbol, "time": now, "bid": tick.bid, "ask": tick.ask, "reasons": {}, "signal": None, "soglia": cfg["signal_threshold"],
+    rep = {"symbol": symbol, "time": now, "bid": tick.bid, "ask": tick.ask, "reasons": {}, "signal": None, "soglia": cfg["signal_threshold"], "digits": info.digits,
            "soglia_debole": cfg["weak_signals"]["min_score"]}
 
     # struttura multi-timeframe

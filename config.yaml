@@ -3,8 +3,9 @@
 # Per cambiare qualcosa solo sul tuo computer usa config.local.yaml (vedi config.local.example.yaml):
 # questo file arriva da GitHub con gli aggiornamenti automatici e non va modificato.
 
-# Simboli da analizzare. Se il broker usa un suffisso (XAUUSDm) o chiama l'oro GOLD, Aurum lo trova da solo.
-symbols: [XAUUSD, EURUSD, GBPUSD, USDJPY]
+# Simboli da analizzare. Se il broker usa un suffisso (XAUUSDm) o chiama l'oro GOLD e l'argento SILVER, Aurum lo trova da solo.
+# XAGUSD (argento) solo con MetaTrader 5: il piano gratuito di Twelve Data non lo comprende e Aurum lo salta.
+symbols: [XAUUSD, XAGUSD, EURUSD, GBPUSD, USDJPY]
 
 loop_minutes: 5 # ogni quanti minuti rifare l'analisi
 broker_utc_offset_hours: auto # fuso del server MT5 rispetto a UTC; "auto" lo stima dall'ultimo tick

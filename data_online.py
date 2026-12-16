@@ -4,6 +4,7 @@ senza MetaTrader 5. Serve una chiave gratuita: https://twelvedata.com/pricing ->
 Il piano gratuito permette 8 richieste al minuto da 5000 candele: 3 anni di M15 = circa 15 richieste.
 Lo storico scaricato resta in dati/<simbolo>_M15.csv e non si riscarica.
 """
+import logging
 import os
 import time
 from pathlib import Path
@@ -12,6 +13,7 @@ from types import SimpleNamespace
 import pandas as pd
 import requests
 
+log = logging.getLogger(__name__)
 # passo di prezzo, decimali e spread tipico in prezzo di un conto standard (MT5 li darebbe dal broker)
 # shortcut: spread fisso, la fonte non lo fornisce; con MT5 si usa quello reale candela per candela
 SPECS = {"XAU": (0.01, 2, 0.30), "XAG": (0.001, 3, 0.03), "JPY": (0.001, 3, 0.012)}
@@ -86,6 +88,13 @@ _fetched = {}    # (simbolo, timeframe) -> ora dell'ultimo download
 _requests = []   # orari delle ultime richieste, per restare sotto le 8 al minuto
 
 
+_missing = {}    # simbolo -> motivo: fuori dal piano di Twelve Data, inutile richiederlo (consuma quota)
+
+
+class NotInPlan(RuntimeError):
+    """Simbolo che il piano di Twelve Data in uso non comprende (l'argento in quello gratuito)."""
+
+
 def _now():
     return pd.Timestamp.now(tz="UTC")
 
@@ -117,6 +126,9 @@ def _get(params):
                                "(senza spazi ne' virgolette) e salva. Aurum la rilegge da solo.")
         if js.get("code") == 429 and "for the day" in js.get("message", ""):
             raise RuntimeError("Quota gratuita di Twelve Data finita per oggi: i prezzi tornano dopo le 00:00 UTC")
+        if js.get("code") in (403, 404) and "plan" in js.get("message", ""):
+            raise NotInPlan(f"{params['symbol']} non e' compreso nel tuo piano di Twelve Data: "
+                            "Aurum lo segue solo con MetaTrader 5")
         if js.get("code") != 429 or attempt:
             raise RuntimeError(f"Twelve Data: {js.get('message')}")
         time.sleep(60)  # limite raggiunto: si aspetta un minuto e si riprova una volta
@@ -139,7 +151,14 @@ def live_candles(symbol, tf, bars):
         retry = now - _fetched[key] >= min(step, pd.Timedelta(hours=1))
         due = (expected <= now and (_fetched[key] < expected or retry)) or (len(df) < bars and retry)
     if due:
-        js = _get({"symbol": td_symbol(symbol), "interval": interval, "outputsize": min(bars + 1, 5000)})
+        if symbol in _missing:
+            raise NotInPlan(_missing[symbol])
+        try:
+            js = _get({"symbol": td_symbol(symbol), "interval": interval, "outputsize": min(bars + 1, 5000)})
+        except NotInPlan as e:
+            _missing[symbol] = str(e)
+            log.warning("%s", e)  # una volta per avvio: diventa un avviso nella pagina
+            raise
         d = pd.DataFrame(js["values"])
         d["time"] = pd.to_datetime(d.datetime, utc=True)
         point, digits, spread_price = specs(symbol)

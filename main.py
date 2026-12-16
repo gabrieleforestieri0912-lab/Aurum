@@ -19,6 +19,7 @@ from dotenv import load_dotenv
 import ai_brief
 import aggiorna
 import data_mt5 as mt
+import data_online
 import engine
 import news_ai
 import notifiche
@@ -65,6 +66,8 @@ def run_once(cfg, db, send=True, echo=True):
     for sym in cfg["symbols"]:
         try:
             reps.append(engine.analyze(sym, cfg, db))
+        except data_online.NotInPlan:
+            continue  # avviso gia' dato da data_online; gli altri mercati proseguono
         except Exception as e:
             log.exception("Analisi %s fallita", sym)
             reps.append({"symbol": sym, "error": notifiche.clean(e)})
