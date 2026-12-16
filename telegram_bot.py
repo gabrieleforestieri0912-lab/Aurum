@@ -72,6 +72,8 @@ def format_signal(s, why_best=None):
              f"Stop Loss: {fmt_price(s['stop_loss'], d)} ({fmt_price(risk, d)} di distanza)"]
     for i, (tp, rr) in enumerate(zip(s["take_profits"], s["risk_reward"]), 1):
         lines.append(f"TP{i}: {fmt_price(tp, d)} (rischio/rendimento 1:{rr:g})")
+    if s.get("weak"):
+        lines.insert(0, f"SEGNALE DEBOLE: punteggio {s['score']:+.0f}, sotto la soglia di {s['threshold']}. Rischio dimezzato, valuta se saltarlo.")
     if s.get("lots"):
         lines.append(f"Lotti suggeriti: {s['lots']:g}")
     inv = s["invalidation"]

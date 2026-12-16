@@ -127,7 +127,7 @@ def summary(trades):
             "r_medio": round(sum(R) / n, 3) if n else None}
 
 
-def confronto(real, shadow):
+def confronto(real, shadow, weak=()):
     """Punteggio completo (segnali inviati) contro sola parte tecnica (segnali ombra), stesse regole."""
     a, b = summary(real), summary(shadow)
     if min(a["operazioni"], b["operazioni"]) < MIN_CONFRONTO:
@@ -138,29 +138,26 @@ def confronto(real, shadow):
         text = (f"Il punteggio completo rende {d:+.2f} R per operazione rispetto alla sola parte tecnica: ".replace(".", ",", 1)
                 + ("macro, notizie e COT stanno aggiungendo valore." if d > 0 else
                    "macro, notizie e COT non stanno aggiungendo valore; conviene ridurne il peso in config.yaml."))
-    return {"completo": a, "tecnica": b, "verdetto": text}
+    return {"completo": a, "tecnica": b, "deboli": summary(weak), "verdetto": text}
 
 
 def status():
     db = storage.conn()
     try:
         signals = [dict(r) for r in db.execute(
-            "select id, created_utc, symbol, direction, status, entry, stop_loss, tp1, tp2, lots, result_r "
-            "from signals order by created_utc desc limit 40")]
+            "select id, created_utc, symbol, direction, status, entry, stop_loss, tp1, tp2, lots, result_r, 0 as debole from signals "
+            "union all select id, created_utc, symbol, direction, status, entry, stop_loss, tp1, tp2, lots, result_r, 1 from deboli "
+            "order by created_utc desc limit 40")]
         trades = closed_trades(db)
         shadow = closed_trades(db, table="ombra")
+        weak = closed_trades(db, table="deboli")
     finally:
         db.close()
-    params = []
-    for p in sorted((HERE / "parametri").glob("*.json")):
-        d = json.loads(p.read_text(encoding="utf-8"))
-        d.pop("ml", None)
-        params.append(d)
     return clean({"pausa": main.PAUSE.exists(), "mt5": STATE["mt5"], "aggiornato": STATE["updated"],
                   "versione": STATE["versione"], "aggiornamento": STATE["aggiornamento"],
                   "avvio": notifiche.BOOT, "notifiche": notifiche.recent(),
-                  "simboli": STATE["reps"], "segnali": signals, "chiusi": trades, "backtest": params,
-                  "confronto": confronto(trades, shadow)})
+                  "simboli": STATE["reps"], "segnali": signals, "chiusi": trades,
+                  "confronto": confronto(trades, shadow, weak)})
 
 
 def fmt_r(v):
@@ -174,7 +171,8 @@ def report(month):
     db = storage.conn()
     try:
         tr = [t for t in closed_trades(db, start.isoformat()) if t["closed_utc"] < end.isoformat()]
-        sh = [t for t in closed_trades(db, start.isoformat(), "ombra") if t["closed_utc"] < end.isoformat()]
+        sh, weak = ([t for t in closed_trades(db, start.isoformat(), x) if t["closed_utc"] < end.isoformat()]
+                    for x in ("ombra", "deboli"))
         sent = db.execute("select count(*) from signals where created_utc >= ? and created_utc < ?",
                           (start.isoformat(), end.isoformat())).fetchone()[0]
     finally:
@@ -208,7 +206,7 @@ td,th{{text-align:left;padding:.35rem .5rem;border-bottom:1px solid #d5d2c8}}th{
 <button onclick="print()">Stampa o salva in PDF</button>
 <h2>Operazioni chiuse</h2><table><tr><th>Chiusa il</th><th>Simbolo</th><th>Direzione</th><th>Esito</th><th class=n>Risultato</th></tr>
 {rows or '<tr><td colspan=5>Nessuna</td></tr>'}</table>
-<h2>Punteggio completo contro sola parte tecnica</h2>{tabella_confronto(confronto(tr, sh))}
+<h2>Punteggio completo contro sola parte tecnica</h2>{tabella_confronto(confronto(tr, sh, weak))}
 <h2>Verifica sullo storico (walk-forward fuori campione)</h2><table><tr><th>Simbolo</th><th>Periodo</th>
 <th class=n>Operazioni</th><th class=n>Profit factor</th><th class=n>Risultato</th><th>Parametri tarati</th></tr>{''.join(bt)}</table>
 <p class=note>1 R = la perdita se il prezzo colpisce lo stop loss. Risultati passati e backtest non garantiscono
@@ -223,6 +221,7 @@ def tabella_confronto(c):
     return (f"<table><tr><th>Segnali</th><th class=n>Operazioni chiuse</th><th class=n>Vinte</th>"
             f"<th class=n>Media per operazione</th><th class=n>Totale</th></tr>"
             f"{row('Punteggio completo (inviati)', c['completo'])}{row('Sola parte tecnica (non inviati)', c['tecnica'])}"
+            f"{row('Segnali deboli, sotto la soglia (inviati)', c['deboli'])}"
             f"</table><p>{html.escape(c['verdetto'])}</p>")
 
 
@@ -239,6 +238,8 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path == "/":
             self.send(200, (HERE / "gui" / "index.html").read_text(encoding="utf-8"), "text/html")
+        elif u.path == "/aurum.svg":
+            self.send(200, (HERE / "gui" / "aurum.svg").read_text(encoding="utf-8"), "image/svg+xml")
         elif u.path == "/api/stato":
             self.send(200, json.dumps(status(), ensure_ascii=False), "application/json")
         elif u.path == "/report":

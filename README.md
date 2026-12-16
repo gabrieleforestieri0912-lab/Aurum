@@ -62,7 +62,7 @@ La finestra resta quasi vuota: dati, segnali e avvisi sono nella pagina, il regi
 
 Cosa mostra: punteggio e previsione per ogni simbolo, segnale attivo con entrata, stop, TP e lotti,
 dettagli tecnici (bid/ask, spread, ATR M15, struttura per timeframe, livelli chiave e pivot),
-grafico TradingView, risultati dei segnali chiusi in R, storico dei segnali, verifica sullo storico.
+grafico TradingView, risultati dei segnali chiusi in R e storico dei segnali. La verifica sullo storico sta nel report del mese.
 Pulsanti: aggiorna ora, pausa/ripresa dei segnali, report del mese (si stampa o salva in PDF dal browser),
 notifiche.
 
@@ -117,6 +117,10 @@ segnale** (il migliore) su Telegram quando tutte le condizioni sono rispettate. 
 4. Filtri: soglia, trigger nella stessa direzione, H4 non fortemente contrario, nessun evento
    ad alto impatto (calendario Forex Factory), spread, limiti di perdita giornaliera/settimanale,
    niente duplicati.
+   Se il punteggio è sotto la soglia (35) ma almeno 10 e tutti gli altri filtri sono rispettati, parte
+   un **segnale debole** (`weak_signals` in `config.yaml`): etichetta chiara, lotti calcolati sullo 0,5%
+   di rischio, risultati contati a parte. `min_score: null` li spegne. Sullo storico (3 anni, sola parte
+   tecnica) quelli sull'oro rendono circa zero, quelli su EURUSD perdono.
 5. Entrata, SL (oltre l'ultimo swing, tra 1 e 4 ATR), TP1 1:2 e TP2 1:4, lotti per l'1% di rischio
    letti dai dati del simbolo MT5. Controllo obbligatorio BUY: SL < entrata < TP, SELL: TP < entrata < SL.
 6. Segue i segnali aperti sulle candele M1: TP1 (metà chiusa, SL a break-even), TP2 o SL, con
@@ -137,8 +141,8 @@ cd Aurum
 1. Installa **MetaTrader 5** dal sito del tuo broker, apri il terminale e fai login al conto
    (meglio un conto demo). Il terminale deve restare aperto: il programma legge i prezzi da lì
    (non serve abilitare il trading algoritmico, perché non apre ordini).
-2. Nel Market Watch rendi visibili i simboli di `config.yaml` e controlla il nome esatto dell'oro
-   (`XAUUSD`, `GOLD`, `XAUUSD.m`…): correggilo in `config.yaml`.
+2. Nel Market Watch rendi visibili i simboli di `config.yaml` e controlla che ci sia l'oro. Aurum lo trova
+   da solo anche se il broker lo chiama `GOLD` o `XAUUSDm`; se non ci riesce scrivi il nome in `config.local.yaml`.
 3. Installa le librerie:
    ```powershell
    py -3.12 -m venv .venv

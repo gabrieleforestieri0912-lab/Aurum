@@ -88,6 +88,7 @@ function Install-Aurum {
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "Aurum.lnk"))
     $link.TargetPath = Join-Path $dest "Avvia Aurum.bat"
     $link.WorkingDirectory = $dest
+    $link.IconLocation = Join-Path $dest "gui\aurum.ico"
     $link.Save()
 
     Write-Host ""

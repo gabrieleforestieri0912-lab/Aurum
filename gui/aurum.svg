@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824">
+  <defs>
+    <linearGradient id="notte" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2A3B48"/><stop offset="1" stop-color="#101920"/></linearGradient>
+    <linearGradient id="chiaro" x1="0" y1="0" x2=".5" y2="1"><stop offset="0" stop-color="#FFF0B8"/><stop offset=".5" stop-color="#EBC65A"/><stop offset="1" stop-color="#D4AF37"/></linearGradient>
+    <linearGradient id="scuro" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#C79A2B"/><stop offset="1" stop-color="#8E6715"/></linearGradient>
+    <linearGradient id="cima" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFF6D2"/><stop offset="1" stop-color="#F0CF6C"/></linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="184" fill="url(#notte)"/>
+  <rect x="110" y="110" width="804" height="804" rx="175" fill="none" stroke="#D4AF37" stroke-opacity=".45" stroke-width="8"/>
+  <!-- la A: due facce di metallo, luce da sinistra -->
+  <polygon points="512,222 512,452 372,770 222,770" fill="url(#chiaro)"/>
+  <polygon points="512,222 512,452 652,770 802,770" fill="url(#scuro)"/>
+  <!-- il lingotto al posto della barra -->
+  <polygon points="462,628 562,628 584,664 440,664" fill="url(#cima)"/>
+  <polygon points="440,664 584,664 618,770 406,770" fill="#E2B94A"/>
+</svg>

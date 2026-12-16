@@ -47,6 +47,8 @@ def report_text(rep):
     for e in rep["events"]:
         lines.append(f"   evento in arrivo: {e['country']} {e['title']} {e['time_utc']:%d/%m %H:%M} UTC")
     lines.append("   SEGNALE: " + (rep["signal"]["direction"] if rep["signal"] else f"nessuno ({rep['no_signal']})"))
+    if rep["weak"]:
+        lines.append(f"   SEGNALE DEBOLE, sotto la soglia: {rep['weak']['direction']}")
     return "\n".join(lines)
 
 
@@ -68,13 +70,15 @@ def run_once(cfg, db, send=True, echo=True):
             reps.append({"symbol": sym, "error": notifiche.clean(e)})
     for rep in reps if echo else ():
         print(report_text(rep))
-    cands = sorted((r for r in reps if r.get("signal")), key=lambda r: abs(r["total"]), reverse=True)
+    # un segnale pieno vince sempre; quello debole parte solo se in questo ciclo non ce ne sono
+    kind, table = ("signal", "signals") if any(r.get("signal") for r in reps) else ("weak", "deboli")
+    cands = sorted((r for r in reps if r.get(kind)), key=lambda r: abs(r["total"]), reverse=True)
     if cands and send:  # sezione 7.3: si invia solo il migliore
         best = cands[0]
         why = f"punteggio piu' alto ({best['total']:+.0f})" + (
             f" tra {len(cands)} setup validi" if len(cands) > 1 else "")
-        storage.save_signal(db, best["signal"])
-        msg = tg.format_signal(best["signal"], why)
+        storage.save_signal(db, best[kind], table)
+        msg = tg.format_signal(best[kind], why)
         ai = cfg["ai"]
         comment = ai["enabled"] and ai_brief.safe(ai_brief.explain_signal, report_text(best), msg, ai)
         if comment:

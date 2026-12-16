@@ -7,7 +7,8 @@ from datetime import datetime, timezone
 
 DB = "trading.db"
 # signals = segnali inviati (punteggio completo); ombra = cosa avrebbe fatto la sola parte tecnica, mai inviati
-TABLES = ("signals", "ombra")
+# deboli = segnali inviati con il punteggio sotto la soglia, contati a parte
+TABLES = ("signals", "ombra", "deboli")
 
 SCHEMA = """
 create table if not exists news (
@@ -19,6 +20,10 @@ create table if not exists signals (
   entry real, stop_loss real, tp1 real, tp2 real, lots real, valid_until_utc text,
   closed_utc text, result_r real, data text);
 create table if not exists ombra (
+  id text primary key, created_utc text, symbol text, direction text, status text,
+  entry real, stop_loss real, tp1 real, tp2 real, lots real, valid_until_utc text,
+  closed_utc text, result_r real, data text);
+create table if not exists deboli (
   id text primary key, created_utc text, symbol text, direction text, status text,
   entry real, stop_loss real, tp1 real, tp2 real, lots real, valid_until_utc text,
   closed_utc text, result_r real, data text);

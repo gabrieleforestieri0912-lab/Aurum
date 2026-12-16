@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Aurum</title>
+<link rel="icon" href="/aurum.svg" type="image/svg+xml">
 <style>
 :root {
   --notte: #17222B;      /* sfondo: blu notte da caveau */
@@ -31,6 +32,7 @@ h2 { font-weight: 600; font-size: 1.05rem; margin: 0 0 .9rem; }
 header { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 1rem 2rem;
          border-bottom: 1px solid var(--filo); }
 .marchio { font-size: 1.5rem; font-weight: 300; letter-spacing: .02em; margin-right: auto; }
+.marchio img { vertical-align: -.5rem; margin-right: .6rem; }
 .marchio b { font-weight: 600; color: var(--oro); }
 .stato { display: flex; align-items: center; gap: .5rem; color: var(--nebbia); }
 .punto { width: .6rem; height: .6rem; border-radius: 50%; background: var(--giu); }
@@ -91,6 +93,7 @@ svg.bilancia { width: 100%; height: auto; display: block; overflow: visible; }
 .livelli { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: .4rem 1.2rem; margin: 0; }
 .livelli dt { color: var(--nebbia); font-size: .85rem; }
 .livelli dd { margin: 0; font-size: 1.15rem; }
+.segnale .debole { margin: 0 0 .8rem; color: var(--ambra); }
 .motivi { margin: .9rem 0 0; padding-left: 1.1rem; color: var(--nebbia); }
 
 .moduli { margin-top: 1.6rem; display: grid; gap: .45rem; }
@@ -133,7 +136,7 @@ footer { color: var(--nebbia); font-size: .85rem; padding: 0 2rem 2rem; max-widt
 </head>
 <body>
 <header>
-  <div class="marchio"><b>Aurum</b> analisi oro e Forex</div>
+  <div class="marchio"><img src="/aurum.svg" alt="" width="34" height="34"><b>Aurum</b> analisi oro e Forex</div>
   <div class="stato" role="status"><span class="punto" id="punto"></span><span id="mt5">Collegamento ai prezzi...</span></div>
   <span class="quiet" id="ora"></span>
   <button id="aggiorna" type="button">Aggiorna ora</button>
@@ -204,12 +207,6 @@ footer { color: var(--nebbia); font-size: .85rem; padding: 0 2rem 2rem; max-widt
     <h2>Segnali inviati</h2>
     <div class="scorre" id="segnali"></div>
   </section>
-
-  <section>
-    <h2>Verifica sullo storico</h2>
-    <p class="quiet" style="max-width:70ch;margin-top:0">Ogni mese Aurum prova la strategia su 3 anni di prezzi reali, su periodi che non ha usato per tararsi. I parametri tarati entrano in uso solo se superano i criteri: profit factor almeno 1,3 e drawdown al massimo 15 R.</p>
-    <div class="scorre" id="storico"></div>
-  </section>
 </main>
 <footer>1 R è la perdita se il prezzo colpisce lo stop loss. Aurum produce segnali da valutare: non apre ordini e non è consulenza finanziaria. Risultati passati e backtest non garantiscono risultati futuri.
   <p id="versione"></p></footer>
@@ -252,7 +249,7 @@ function fuoco(rep, soglia) {
     ["f-segnale", "f-moduli", "f-tecnica", "f-eventi"].forEach(i => $(i).innerHTML = "");
     return;
   }
-  const d = rep.signal?.digits ?? (rep.bid > 50 ? 2 : 5);
+  const d = (rep.signal || rep.weak)?.digits ?? (rep.bid > 50 ? 2 : 5);
   $("f-prezzo").textContent = num(rep.bid, d);
   $("f-punteggio").textContent = segno(rep.total);
   $("f-punteggio").className = "punteggio " + (rep.total > 10 ? "su" : rep.total < -10 ? "giu" : "");
@@ -260,15 +257,18 @@ function fuoco(rep, soglia) {
   $("lancetta").style.transform = `translateX(${X(rep.total)}px)`;
   $("zona-giu").setAttribute("x", 20); $("zona-giu").setAttribute("width", X(-soglia) - 20);
   $("zona-su").setAttribute("x", X(soglia)); $("zona-su").setAttribute("width", 580 - X(soglia));
-  $("soglia").textContent = `Un segnale è possibile solo nelle zone colorate, oltre ±${soglia}.`;
+  const deb = rep.soglia_debole;
+  $("soglia").textContent = deb == null ? `Un segnale è possibile solo nelle zone colorate, oltre ±${soglia}.`
+    : `Nelle zone colorate, oltre ±${soglia}, può arrivare un segnale pieno. Da ±${deb} a ±${soglia} solo un segnale debole.`;
 
-  const s = rep.signal;
+  const s = rep.signal || rep.weak;
   const notizie = s?.news?.length ? `
       <p style="margin:.9rem 0 .2rem">Notizie valutate dall'AI: ${segno(s.scores.news)}</p>
       <ul class="motivi" style="margin-top:0">${s.news.map(x => `<li><span class="${x.direzione > 0 ? "su" : x.direzione < 0 ? "giu" : ""}">${esc(x.tema)}, ${esc(x.impatto)}</span>, importanza ${x.importanza}/5: ${esc(x.headline)} (${esc(x.source)}, ${ora(x.published_utc)}). ${esc(x.motivo)}</li>`).join("")}</ul>`
     : s?.news_note ? `<p class="quiet" style="margin:.9rem 0 0">Notizie non considerate: ${esc(s.news_note.replace("notizie: ", ""))}</p>` : "";
   $("f-segnale").innerHTML = s ? `
     <div class="segnale ${s.direction}">
+      ${s.weak ? `<p class="debole">Segnale debole: punteggio ${segno(s.score)}, sotto la soglia di ${s.threshold}. I lotti sono calcolati su un rischio dimezzato. Puoi saltarlo.</p>` : ""}
       <p class="dir ${s.direction === "BUY" ? "su" : "giu"}">${s.direction === "BUY" ? "Compra" : "Vendi"} ${esc(s.symbol)} a mercato</p>
       <dl class="livelli">
         <div><dt>Entrata</dt><dd>${num(s.entry, d)}</dd></div>
@@ -312,7 +312,7 @@ function mercati(reps) {
     <button type="button" class="mercato" aria-pressed="${rep.symbol === scelto}" data-s="${esc(rep.symbol)}">
       <span>${esc(rep.symbol)}</span>
       <span class="num ${rep.total > 10 ? "su" : rep.total < -10 ? "giu" : ""}">${rep.error ? "–" : segno(rep.total)}</span>
-      <span class="quiet">${rep.error ? "non disponibile" : rep.signal ? (rep.signal.direction === "BUY" ? "Segnale: compra" : "Segnale: vendi") : rep.bias}</span>
+      <span class="quiet">${rep.error ? "non disponibile" : rep.signal || rep.weak ? (rep.signal ? "Segnale: " : "Segnale debole: ") + ((rep.signal || rep.weak).direction === "BUY" ? "compra" : "vendi") : rep.bias}</span>
     </button>`).join("") || `<p class="vuoto">La prima analisi arriva entro pochi minuti dal collegamento ai prezzi.</p>`;
   document.querySelectorAll(".mercato").forEach(b => b.onclick = () => { scelto = b.dataset.s; disegna(); });
 }
@@ -349,7 +349,7 @@ function confronto(c) {
     <td class="n ${s.totale_R > 0 ? "su" : s.totale_R < 0 ? "giu" : ""}">${r(s.totale_R)}</td></tr>`;
   $("confronto").innerHTML = `<table><thead><tr><th>Segnali</th><th class="n">Operazioni chiuse</th><th class="n">Vinte</th>
     <th class="n">Media per operazione</th><th class="n">Totale</th></tr></thead><tbody>
-    ${riga("Punteggio completo (inviati)", c.completo)}${riga("Sola parte tecnica (non inviati)", c.tecnica)}</tbody></table>
+    ${riga("Punteggio completo (inviati)", c.completo)}${riga("Sola parte tecnica (non inviati)", c.tecnica)}${riga("Segnali deboli, sotto la soglia (inviati)", c.deboli)}</tbody></table>
     <p style="max-width:70ch">${esc(c.verdetto)}</p>`;
 }
 
@@ -357,18 +357,10 @@ function tabelle(d) {
   const st = { active: "aperto", tp1_hit: "TP1 preso", tp2_hit: "TP2 preso", stopped: "stop", expired: "scaduto", breakeven: "pareggio" };
   $("segnali").innerHTML = d.segnali.length ? `<table><thead><tr><th>Creato</th><th>Simbolo</th><th>Direzione</th>
     <th class="n">Entrata</th><th class="n">Stop</th><th class="n">TP2</th><th>Stato</th><th class="n">Risultato</th></tr></thead><tbody>
-    ${d.segnali.map(s => `<tr><td>${ora(s.created_utc)}</td><td>${esc(s.symbol)}</td><td>${s.direction === "BUY" ? "Compra" : "Vendi"}</td>
+    ${d.segnali.map(s => `<tr><td>${ora(s.created_utc)}</td><td>${esc(s.symbol)}</td><td>${s.direction === "BUY" ? "Compra" : "Vendi"}${s.debole ? " (debole)" : ""}</td>
       <td class="n">${s.entry}</td><td class="n">${s.stop_loss}</td><td class="n">${s.tp2}</td><td>${st[s.status] || esc(s.status)}</td>
       <td class="n ${s.result_r > 0 ? "su" : s.result_r < 0 ? "giu" : ""}">${s.result_r == null ? "–" : r(s.result_r)}</td></tr>`).join("")}
     </tbody></table>` : `<p class="vuoto">Nessun segnale finora. Aurum ne invia uno solo quando punteggio, trigger e filtri sono tutti d'accordo.</p>`;
-
-  $("storico").innerHTML = d.backtest.length ? `<table><thead><tr><th>Simbolo</th><th>Periodo</th><th class="n">Operazioni</th>
-    <th class="n">Profit factor</th><th class="n">Risultato</th><th class="n">Drawdown</th><th>Parametri tarati</th></tr></thead><tbody>
-    ${d.backtest.map(p => { const o = p.fuori_campione; return `<tr><td>${esc(p.simbolo)}</td><td>${esc(p.periodo)}</td>
-      <td class="n">${o.operazioni}</td><td class="n">${num(o.profit_factor)}</td>
-      <td class="n ${o.totale_R > 0 ? "su" : "giu"}">${r(o.totale_R)}</td><td class="n">${num(o.max_drawdown_R, 1)} R</td>
-      <td>${p.attivo ? "in uso" : "non in uso, criteri non superati"}</td></tr>`; }).join("")}</tbody></table>`
-    : `<p class="vuoto">Nessuna verifica ancora. Avviala con: python backtest.py --symbol XAUUSD --online</p>`;
 }
 
 function disegna() {

@@ -129,14 +129,6 @@ def build_trade(direction, bid, ask, atr_v, trig_st, r, point, digits):
 
 
 # ---------------------------------------------------------------- dati e analisi
-def _find_symbol(base):
-    info = mt.mt5.symbol_info(base)
-    if info:
-        return base
-    found = mt.mt5.symbols_get(f"*{base}*") or []
-    return found[0].name if found else None
-
-
 def dxy_series(offset):
     """DXY giornaliero calcolato con la formula ICE dalle 6 coppie del broker (None se ne manca una)."""
     if mt.online():
@@ -144,12 +136,11 @@ def dxy_series(offset):
     def build():
         closes = {}
         for pair in macro.DXY_W:
-            name = _find_symbol(pair)
-            if not name:
+            if not mt.broker_name(pair):
                 log.info("DXY: coppia %s non disponibile sul broker", pair)
                 return None
-            mt.symbol_info(name)
-            d = mt.candles(name, "D1", 120, offset)
+            mt.symbol_info(pair)
+            d = mt.candles(pair, "D1", 120, offset)
             closes[pair] = d.set_index(d.time.dt.date).close
         return macro.dxy_from_pairs(pd.DataFrame(closes).dropna())
     return macro.cached("dxy", 900, build)
@@ -179,7 +170,8 @@ def analyze(symbol, cfg, db, now=None):
     off = mt.server_offset(cfg["broker_utc_offset_hours"], symbol)
     frames = {tf: mt.candles(symbol, tf, tcfg["bars"], off) for tf in (*HTF, tcfg["trigger_tf"])}
     tick = mt.tick(symbol)
-    rep = {"symbol": symbol, "time": now, "bid": tick.bid, "ask": tick.ask, "reasons": {}, "signal": None, "soglia": cfg["signal_threshold"]}
+    rep = {"symbol": symbol, "time": now, "bid": tick.bid, "ask": tick.ask, "reasons": {}, "signal": None, "soglia": cfg["signal_threshold"],
+           "soglia_debole": cfg["weak_signals"]["min_score"]}
 
     # struttura multi-timeframe
     tf_scores = {}
@@ -220,8 +212,14 @@ def analyze(symbol, cfg, db, now=None):
 
     def plan(score, table):
         """Condizioni della sezione 7.2, identiche per il segnale vero (punteggio completo, table=signals)
-        e per quello ombra (sola parte tecnica, table=ombra): cosi' il confronto misura solo il punteggio."""
-        direction, why_not = entry_gate(score, trigger, bool(trig_why), tf_scores["H4"], reversal, cfg)
+        e per quello ombra (sola parte tecnica, table=ombra): cosi' il confronto misura solo il punteggio.
+        Il segnale debole (table=deboli) cambia solo la soglia e il rischio; conta anche i segnali veri per
+        i limiti di perdita e per non ripetersi, mentre un segnale debole non ne blocca mai uno vero."""
+        weak = table == "deboli"
+        tables = ("signals", "deboli") if weak else (table,)
+        gate = {**cfg, "signal_threshold": cfg["weak_signals"]["min_score"]} if weak else cfg
+        lost = lambda since: sum(storage.realized_r_since(db, since.isoformat(), t) for t in tables)
+        direction, why_not = entry_gate(score, trigger, bool(trig_why), tf_scores["H4"], reversal, gate)
         if not direction:
             return None, why_not
         dsign = 1 if direction == "BUY" else -1
@@ -231,22 +229,25 @@ def analyze(symbol, cfg, db, now=None):
         if calendar["ev"]:
             return None, f"evento ad alto impatto: {calendar['ev']}"
         against = cfg["news"].get("block_against")  # null in config.yaml = nessun blocco
-        if table == "signals" and against and n is not None and n * dsign <= -against:
+        if table != "ombra" and against and n is not None and n * dsign <= -against:
             return None, f"notizie forti in direzione contraria ({n:+.0f}): {n_why[0]}"
         if spread > r["max_spread_atr"] * atr_v:
             return None, f"spread {spread:.2f} troppo alto rispetto all'ATR {atr_v:.2f}"
         day = now.replace(hour=0, minute=0, second=0, microsecond=0)
-        if storage.realized_r_since(db, day.isoformat(), table) <= -r["max_daily_loss_r"]:
+        if lost(day) <= -r["max_daily_loss_r"]:
             return None, "limite di perdita giornaliero raggiunto"
-        if storage.realized_r_since(db, (day - timedelta(days=day.weekday())).isoformat(), table) <= -r["max_weekly_loss_r"]:
+        if lost(day - timedelta(days=day.weekday())) <= -r["max_weekly_loss_r"]:
             return None, "limite di perdita settimanale raggiunto"
         cap = r.get("max_signals_per_day")  # null in config.yaml = nessun limite
         if cap and len(storage.signals_since(db, day.isoformat(), table)) >= cap:
             return None, "numero massimo di segnali giornalieri raggiunto"
         gap = (now - timedelta(minutes=r["min_minutes_between_same_direction"])).isoformat()
-        if any(s["symbol"] == symbol and s["direction"] == direction and
-               (s["status"] in ("active", "tp1_hit") or s["created_utc"] >= gap) for s in storage.signals_since(db, "", table)):
+        prev = [s for t in tables for s in storage.signals_since(db, "", t) if s["symbol"] == symbol]
+        is_open = lambda s: s["status"] in ("active", "tp1_hit")
+        if any(s["direction"] == direction and (is_open(s) or s["created_utc"] >= gap) for s in prev):
             return None, "segnale gia' aperto o troppo vicino nella stessa direzione"
+        if weak and any(map(is_open, prev)):
+            return None, "segnale aperto in direzione opposta"
 
         # entrata, SL, TP
         trade, why_not = build_trade(direction, tick.bid, tick.ask, atr_v, trig_st, r, info.point, digits)
@@ -264,13 +265,14 @@ def analyze(symbol, cfg, db, now=None):
             if prob < cfg["backtest"]["ml"]["min_prob"]:
                 return None, f"filtro ML: probabilita' stimata di guadagno {prob:.0%}"
         eq = mt.equity()
-        lots = lot_size(eq * r["risk_pct"] / 100, abs(entry - sl), info.trade_tick_size, info.trade_tick_value,
+        risk_pct = cfg["weak_signals"]["risk_pct"] if weak else r["risk_pct"]
+        lots = lot_size(eq * risk_pct / 100, abs(entry - sl), info.trade_tick_size, info.trade_tick_value,
                         info.volume_min, info.volume_step, info.volume_max) if eq else None
         why = [*rep["reasons"]["trigger"], *rep["reasons"]["H4"][:1]]
         why += [x for k in ("macro", "dollar_yields", "cot") for x in rep["reasons"][k][:1]
-                if table == "signals" and scores[k] is not None and np.sign(scores[k]) == dsign]
+                if table != "ombra" and scores[k] is not None and np.sign(scores[k]) == dsign]
         return {
-            "id": f"{now:%Y-%m-%dT%H:%M:%SZ}-{symbol}-{direction}" + ("-tecnico" if table == "ombra" else ""),
+            "id": f"{now:%Y-%m-%dT%H:%M:%SZ}-{symbol}-{direction}" + {"ombra": "-tecnico", "deboli": "-debole"}.get(table, ""),
             "created_at_utc": now.isoformat(timespec="seconds"), "symbol": symbol, "direction": direction,
             "order_type": "market", "entry": entry, "stop_loss": sl, "take_profits": tps,
             "risk_reward": r["tp_rr"], "score": round(score, 1),
@@ -279,11 +281,18 @@ def analyze(symbol, cfg, db, now=None):
             "valid_until_utc": (now + timedelta(hours=r["signal_valid_hours"])).isoformat(timespec="seconds"),
             "invalidation": {"timeframe": tcfg["trigger_tf"], "condition": "close_below" if dsign > 0 else "close_above",
                              "price": round(ref, digits)},
-            "scores": rep["scores"], "reasons": why, "news": rep["news"] if table == "signals" else [],
+            "scores": rep["scores"], "reasons": why, "news": rep["news"] if table != "ombra" else [],
             "news_note": n_why[0] if n is None and n_why else None, "lots": lots, "status": "active", "digits": digits,
+            "weak": weak, "threshold": cfg["signal_threshold"],
         }, None
 
     rep["signal"], rep["no_signal"] = plan(total, "signals")
+    low = cfg["weak_signals"]["min_score"]  # null in config.yaml = nessun segnale debole
+    rep["weak"] = None
+    if low is not None and low <= abs(total) < cfg["signal_threshold"]:
+        rep["weak"], why_not = plan(total, "deboli")
+        if why_not:
+            rep["no_signal"] += f"; nemmeno un segnale debole: {why_not}"
     rep["shadow"], _ = plan(technical_total(structure, trigger, cfg), "ombra")
     return rep
 
@@ -307,6 +316,6 @@ def track(db, cfg, notify):
                 continue
             final = status in ("stopped", "tp2_hit")
             storage.set_status(db, s["id"], status, result_r=res if final else None, final=final, table=table)
-            if table == "signals":
+            if table != "ombra":
                 label = {"tp1_hit": "TP1 raggiunto (SL a break-even)", "tp2_hit": "TP2 raggiunto", "stopped": "chiuso dallo SL"}
-                notify(f"{s['symbol']} {s['direction']}: {label[status]}" + (f" — risultato {res:+.1f}R" if final else ""))
+                notify(("Segnale debole " if table == "deboli" else "") + f"{s['symbol']} {s['direction']}: {label[status]}" + (f" — risultato {res:+.1f}R" if final else ""))

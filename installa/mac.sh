@@ -58,14 +58,35 @@ installa() {
 
   [ -f .env ] || cp .env.example .env
   chmod +x "Avvia Aurum.command"
-  ln -sf "$DEST/Avvia Aurum.command" "$HOME/Desktop/Aurum.command"
+  # un .command non puo' avere un'icona propria: sulla Scrivania va una piccola app che lo apre nel Terminale
+  APP="$HOME/Desktop/Aurum.app"
+  mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+  cp gui/aurum.icns "$APP/Contents/Resources/aurum.icns"
+  cat > "$APP/Contents/MacOS/Aurum" <<'FINE'
+#!/bin/bash
+exec open -a Terminal "$HOME/Documents/Aurum/Avvia Aurum.command"
+FINE
+  chmod +x "$APP/Contents/MacOS/Aurum"
+  cat > "$APP/Contents/Info.plist" <<'FINE'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>Aurum</string>
+  <key>CFBundleIdentifier</key><string>local.aurum.avvio</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleExecutable</key><string>Aurum</string>
+  <key>CFBundleIconFile</key><string>aurum</string>
+</dict></plist>
+FINE
+  touch "$APP"  # il Finder rilegge l'icona
+  [ -L "$HOME/Desktop/Aurum.command" ] && rm "$HOME/Desktop/Aurum.command"  # vecchio collegamento senza icona
 
   echo
   printf '\033[32m%s\033[0m\n' "== Aurum e' installato."
   echo "1. Si apre il file .env: metti le tue chiavi e salva (Cmd+S). Su Mac servono almeno"
   echo "   TWELVEDATA_API_KEY e CAPITALE_CONTO; per l'AI XKIRO_API_KEY."
   echo "   Telegram e' facoltativo: crea un bot tuo con @BotFather, non usare quello di un altro."
-  echo "2. Avvia Aurum con doppio clic su 'Aurum.command' sulla Scrivania. Si aggiorna da solo da GitHub."
+  echo "2. Avvia Aurum con doppio clic su 'Aurum' sulla Scrivania. Si aggiorna da solo da GitHub."
   open -e .env
 }
 

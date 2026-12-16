@@ -41,7 +41,7 @@ def load_mt5(symbol, years, cfg):
     info = mt.symbol_info(symbol)
     off = mt.server_offset(cfg["broker_utc_offset_hours"], symbol)
     end = datetime.now(timezone.utc)
-    rates = mt.mt5.copy_rates_range(symbol, mt.mt5.TIMEFRAME_M15, end - timedelta(days=365 * years),
+    rates = mt.mt5.copy_rates_range(mt.broker_name(symbol), mt.mt5.TIMEFRAME_M15, end - timedelta(days=365 * years),
                                     end + timedelta(seconds=off))
     if rates is None or len(rates) == 0:
         raise SystemExit(f"Nessuno storico M15 per {symbol}: {mt.mt5.last_error()}. In MT5 apri un grafico "

@@ -4,7 +4,9 @@ Su Windows legge il terminale MetaTrader 5 installato e collegato al conto. Dove
 non esiste (Mac, Linux), o con FONTE_DATI=online nel .env, le stesse funzioni usano i prezzi di
 Twelve Data (data_online.py): il resto del programma non cambia.
 """
+import logging
 import os
+import re
 import time
 from datetime import datetime, timezone
 
@@ -19,6 +21,8 @@ except ImportError:  # permette di importare il modulo (e fare i test) anche sen
 
 TF = {"M1": 1, "M5": 5, "M15": 15, "M30": 30, "H1": 60, "H4": 240, "D1": 1440, "W1": 10080}
 _offset_sec = None
+_names = {}  # nome usato in config.yaml -> nome del broker
+log = logging.getLogger(__name__)
 
 
 def online():
@@ -37,6 +41,7 @@ def connect():
                                "nel file .env (chiave gratuita su twelvedata.com). MetaTrader 5 qui non serve.")
         data_online.live_candles("XAUUSD", "D1", 400)  # prova la chiave subito; le candele restano in memoria
         return
+    _names.clear()  # il conto, e quindi il broker, puo' essere cambiato
     kw = {}
     if os.getenv("MT5_LOGIN"):
         kw = dict(login=int(os.environ["MT5_LOGIN"]), password=os.getenv("MT5_PASSWORD", ""),
@@ -44,6 +49,33 @@ def connect():
     if not mt5.initialize(**kw):
         raise RuntimeError(f"MetaTrader 5 non raggiungibile: {mt5.last_error()}. "
                            "Apri il terminale MT5 e fai login al conto.")
+
+
+def broker_name(symbol):
+    """Nome del simbolo sul broker, che puo' aggiungere un suffisso (XAUUSDm, EURUSD.r) o chiamare l'oro
+    GOLD. Vince il nome esatto, poi quello gia' visibile nel Market Watch, poi il piu' corto. None se manca."""
+    if symbol in _names:
+        return _names[symbol]
+    name = symbol if mt5.symbol_info(symbol) else None
+    if not name:
+        order = lambda s: (not s.visible, len(s.name))
+        found = sorted(mt5.symbols_get(group=f"*{symbol}*") or [], key=order)
+        if not found and symbol.upper() == "XAUUSD":
+            found = sorted((s for s in mt5.symbols_get(group="*GOLD*") or [] if _is_spot_gold(s)), key=order)
+        name = found[0].name if found else None
+        if name:
+            log.info("%s sul tuo broker si chiama %s", symbol, name)
+    if name:
+        _names[symbol] = name
+    return name
+
+
+def _is_spot_gold(s):
+    """GOLD, GOLDm, GOLD.r... in dollari, ma non azioni come GOLDMAN o il vecchio titolo Barrick (GOLD, poche decine di $)."""
+    if not re.match(r"\W*GOLD(?![A-Z])", s.name) or s.currency_profit != "USD" or not mt5.symbol_select(s.name, True):
+        return False
+    d1 = mt5.copy_rates_from_pos(s.name, mt5.TIMEFRAME_D1, 0, 1)
+    return d1 is not None and len(d1) > 0 and d1[0]["close"] > 1000
 
 
 def _mt5_tf(name):
@@ -59,7 +91,7 @@ def server_offset(cfg_value, symbol):
         return 0  # Twelve Data e' gia' in UTC
     if cfg_value != "auto":
         return int(float(cfg_value) * 3600)
-    tick = mt5.symbol_info_tick(symbol)
+    tick = mt5.symbol_info_tick(broker_name(symbol) or symbol)
     if tick:
         diff = tick.time - time.time()
         guess = round(diff / 1800) * 1800
@@ -75,7 +107,7 @@ def candles(symbol, tf, bars, offset_sec):
     """Ultime `bars` candele CHIUSE (si salta quella in formazione, pos=0), con time in UTC."""
     if online():
         return data_online.live_candles(symbol, tf, bars)
-    rates = mt5.copy_rates_from_pos(symbol, _mt5_tf(tf), 1, bars)
+    rates = mt5.copy_rates_from_pos(broker_name(symbol) or symbol, _mt5_tf(tf), 1, bars)
     if rates is None or len(rates) == 0:
         raise RuntimeError(f"Nessuna candela {tf} per {symbol}: {mt5.last_error()}")
     df = pd.DataFrame(rates)
@@ -88,7 +120,7 @@ def candles_since(symbol, tf, start_utc, offset_sec):
         return data_online.live_candles_since(symbol, start_utc)
     start = datetime.fromtimestamp(start_utc.timestamp() + offset_sec, tz=timezone.utc)
     end = datetime.fromtimestamp(time.time() + offset_sec + 60, tz=timezone.utc)
-    rates = mt5.copy_rates_range(symbol, _mt5_tf(tf), start, end)
+    rates = mt5.copy_rates_range(broker_name(symbol) or symbol, _mt5_tf(tf), start, end)
     if rates is None or len(rates) == 0:
         return pd.DataFrame(columns=["time", "high", "low", "close"])
     df = pd.DataFrame(rates)
@@ -99,7 +131,7 @@ def candles_since(symbol, tf, start_utc, offset_sec):
 def tick(symbol):
     if online():
         return data_online.live_tick(symbol)
-    t = mt5.symbol_info_tick(symbol)
+    t = mt5.symbol_info_tick(broker_name(symbol) or symbol)
     if t is None:
         raise RuntimeError(f"Nessun prezzo per {symbol}: il simbolo e' visibile nel Market Watch?")
     return t
@@ -108,9 +140,10 @@ def tick(symbol):
 def symbol_info(symbol):
     if online():
         return data_online.live_symbol_info(symbol)
-    if not mt5.symbol_select(symbol, True):
-        raise RuntimeError(f"Simbolo {symbol} non trovato sul broker: controlla il nome in config.yaml")
-    return mt5.symbol_info(symbol)
+    name = broker_name(symbol)
+    if not name or not mt5.symbol_select(name, True):
+        raise RuntimeError(f"Simbolo {symbol} non trovato sul broker: scrivi il nome che usa MetaTrader 5 in config.local.yaml")
+    return mt5.symbol_info(name)
 
 
 def equity():

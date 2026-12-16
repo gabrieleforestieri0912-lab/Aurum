@@ -3,7 +3,7 @@
 # Per cambiare qualcosa solo sul tuo computer usa config.local.yaml (vedi config.local.example.yaml):
 # questo file arriva da GitHub con gli aggiornamenti automatici e non va modificato.
 
-# Simboli da analizzare: il nome esatto come appare in MetaTrader 5 (a volte "GOLD" o "XAUUSD.m").
+# Simboli da analizzare. Se il broker usa un suffisso (XAUUSDm) o chiama l'oro GOLD, Aurum lo trova da solo.
 symbols: [XAUUSD, EURUSD, GBPUSD, USDJPY]
 
 loop_minutes: 5 # ogni quanti minuti rifare l'analisi
@@ -19,6 +19,9 @@ weights:
   trigger: 1.5
 
 signal_threshold: 35 # |punteggio| minimo per generare un segnale
+weak_signals: # segnali con il punteggio sotto la soglia: stessi controlli, etichetta "debole", contati a parte
+  min_score: 10 # |punteggio| minimo (sotto 10 la previsione e' "neutro"); null = nessun segnale debole
+  risk_pct: 0.5 # % del capitale rischiata, per calcolare i lotti: meta' di un segnale pieno
 strong_htf_conflict: 50 # se H4 va contro con |punteggio| oltre questo valore, niente segnale
 
 technical:
