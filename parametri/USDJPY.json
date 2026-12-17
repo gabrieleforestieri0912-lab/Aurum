@@ -1,97 +1,49 @@
 {
   "simbolo": "USDJPY",
-  "creato_utc": "2026-12-16T19:42:17+00:00",
+  "creato_utc": "2026-12-17T14:00:10+00:00",
   "fonte_dati": "MetaTrader 5 (storico del broker)",
-  "periodo": "2023-12-08 - 2026-12-16",
+  "periodo": "2023-12-11 - 2026-12-17",
   "fuori_campione": {
-    "operazioni": 712,
-    "win_rate_%": 34.0,
-    "profit_factor": 0.88,
-    "expectancy_R": -0.079,
-    "totale_R": -56.4,
-    "max_drawdown_R": 84.5,
-    "sharpe": -1.12
+    "operazioni": 851,
+    "win_rate_%": 32.0,
+    "profit_factor": 0.84,
+    "expectancy_R": -0.11,
+    "totale_R": -93.9,
+    "max_drawdown_R": 111.4,
+    "sharpe": -1.81
   },
   "fuori_campione_con_ml": {
-    "operazioni": 72,
-    "win_rate_%": 37.5,
-    "profit_factor": 1.1,
-    "expectancy_R": 0.055,
-    "totale_R": 3.9,
-    "max_drawdown_R": 10.6,
-    "sharpe": 0.33
+    "operazioni": 33,
+    "win_rate_%": 45.5,
+    "profit_factor": 1.47,
+    "expectancy_R": 0.226,
+    "totale_R": 7.5,
+    "max_drawdown_R": 7.1,
+    "sharpe": 0.97
   },
   "criteri_superati": false,
   "attivo": false,
-  "signal_threshold": 35,
-  "trigger_weight": 3.0,
-  "ml": {
-    "features": [
-      "forza_totale",
-      "allineamento_struttura",
-      "allineamento_trigger",
-      "allineamento_h4",
-      "inversione",
-      "volatilita_pct",
-      "sl_in_atr",
-      "ora_sin",
-      "ora_cos"
-    ],
-    "mean": [
-      0.5245867914703709,
-      0.40666007645735536,
-      0.6032046014790429,
-      0.4961084890416782,
-      0.19391947411668037,
-      0.07686061278899235,
-      2.260108899005454,
-      0.03963881677553513,
-      -0.03793926881084878
-    ],
-    "std": [
-      0.1388634217674543,
-      0.35781056989717985,
-      0.27622514433885703,
-      0.4698631847533107,
-      0.39536655356136735,
-      0.03528675848117113,
-      0.9192812829179975,
-      0.6907919664545037,
-      0.7209686783547895
-    ],
-    "w": [
-      -0.14587533870175,
-      -0.18693673497431315,
-      0.03920972510964764,
-      0.20650115354013449,
-      -0.03588801837089295,
-      0.004681559637914496,
-      0.13217378428039955,
-      0.007525011853115202,
-      -0.010386996400092108
-    ],
-    "b": -0.7176329961804472,
-    "n": 1217,
-    "base_win_rate": 0.3294987674609696
-  },
   "fiducia": [
     {
       "da": 10,
-      "n": 524,
-      "vinte": 36,
-      "pari": 39
-    },
-    {
-      "da": 35,
-      "n": 383,
-      "vinte": 34,
+      "n": 546,
+      "vinte": 35,
       "pari": 36
     },
     {
+      "da": 35,
+      "n": 688,
+      "vinte": 32,
+      "pari": 37
+    },
+    {
       "da": 50,
-      "n": 463,
-      "vinte": 29,
-      "pari": 35
+      "n": 986,
+      "vinte": 33,
+      "pari": 36
     }
-  ]
+  ],
+  "signal_threshold": 25,
+  "trigger_weight": 1.5,
+  "ml": null
 }

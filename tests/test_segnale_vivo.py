@@ -65,8 +65,10 @@ def test_confidence_comes_from_the_history_of_that_symbol_and_band(tmp_path):
 
 def test_confidence_bands_from_backtest():
     tr = pd.DataFrame({"score": [20] * 60 + [-40] * 60 + [60] * 10, "R": ([3.0] + [-1.0] * 3) * 15 + [1.0, -1.0] * 30 + [1.0] * 10})
-    assert backtest.confidence(tr) == [{"da": 10, "n": 60, "vinte": 25, "pari": 25}, {"da": 35, "n": 60, "vinte": 50, "pari": 50}]
-    assert backtest.confidence(pd.DataFrame()) == []
+    asked = []
+    assert backtest.confidence(lambda th: asked.append(th) or tr) == [{"da": 10, "n": 60, "vinte": 25, "pari": 25}, {"da": 35, "n": 60, "vinte": 50, "pari": 50}]
+    assert asked == [10, 35, 50]  # ogni fascia simulata dalla propria soglia
+    assert backtest.confidence(lambda th: pd.DataFrame()) == []
 
 
 def test_open_signal_follows_the_price_and_warns_once_when_invalidated(rig, monkeypatch):

@@ -69,9 +69,10 @@ def lot_size(risk_money, sl_dist, tick_size, tick_value, vol_min, vol_step, vol_
 
 
 def evaluate_path(sig, bars, rr):
-    """Segue il segnale sulle candele M1 (prezzi bid) dall'apertura. Gestione: a TP1 si chiude
-    meta' posizione e lo SL va a break-even; poi TP2 o break-even. Se in una candela sono toccati
-    sia SL sia TP si assume lo SL (prudenza). Restituisce (stato, risultato_in_R, candele_usate)."""
+    """Segue il segnale sulle candele M1 (prezzi bid) dall'apertura. Con un solo TP (rr di un elemento) tutta
+    la posizione si chiude li' o allo SL, come fa da solo l'ordine nel broker. I segnali nati con due TP
+    (versioni vecchie): a TP1 meta' posizione e SL a break-even, poi TP2 o break-even. Se in una candela sono
+    toccati sia SL sia TP si assume lo SL (prudenza). Restituisce (stato, risultato_in_R, candele_usate)."""
     buy = sig["direction"] == "BUY"
     e, sl, tp1, tp2 = sig["entry"], sig["stop_loss"], sig["tp1"], sig["tp2"]
     state = "active"
@@ -84,6 +85,8 @@ def evaluate_path(sig, bars, rr):
             if hit(sl):
                 return "stopped", -1.0, k
             if reach(tp1):
+                if len(rr) == 1:
+                    return "tp_hit", float(rr[0]), k
                 state = "tp1_hit"
                 if reach(tp2):
                     return "tp2_hit", 0.5 * rr[0] + 0.5 * rr[1], k
@@ -232,6 +235,11 @@ def analyze(symbol, cfg, db, now=None):
         if not direction:
             return None, why_not
         dsign = 1 if direction == "BUY" else -1
+        conf = confidence(symbol, score)
+        # con il filtro ML attivo decide lui, piu' sotto, ma solo sui segnali pieni: sui deboli non e' mai stato provato.
+        # i segnali ombra non partono, ma si contano lo stesso
+        if table != "ombra" and (weak or not model) and conf and conf["pct"] < conf["pari"]:
+            return None, f"fiducia {conf['pct']}%, sotto il {conf['pari']}% che serve per andare in pari: nello storico segnali cosi' hanno perso"
         if "ev" not in calendar:
             calendar["ev"] = macro.calendar_block(symbol, now, cfg["calendar"]["block_minutes_before"],
                                                   cfg["calendar"]["block_minutes_after"])
@@ -277,6 +285,7 @@ def analyze(symbol, cfg, db, now=None):
         risk_pct = cfg["weak_signals"]["risk_pct"] if weak else r["risk_pct"]
         lots = lot_size(eq * risk_pct / 100, abs(entry - sl), info.trade_tick_size, info.trade_tick_value,
                         info.volume_min, info.volume_step, info.volume_max) if eq else None
+        drift = r["max_entry_drift_r"] * abs(entry - sl)
         why = [*rep["reasons"]["trigger"], *rep["reasons"]["H4"][:1]]
         why += [x for k in ("macro", "dollar_yields", "cot") for x in rep["reasons"][k][:1]
                 if table != "ombra" and scores[k] is not None and np.sign(scores[k]) == dsign]
@@ -285,7 +294,9 @@ def analyze(symbol, cfg, db, now=None):
             "created_at_utc": now.isoformat(timespec="seconds"), "symbol": symbol, "direction": direction,
             "order_type": "market", "entry": entry, "stop_loss": sl, "take_profits": tps,
             "risk_reward": r["tp_rr"], "score": round(score, 1),
-            "confidence": confidence(symbol, score),
+            "entry_range": [round(entry - drift, digits), round(entry + drift, digits)],
+            "account": mt.account(), "risk_pct": risk_pct,
+            "confidence": conf,
             "ml_probability": None if prob is None else round(prob, 3),
             "valid_until_utc": (now + timedelta(hours=r["signal_valid_hours"])).isoformat(timespec="seconds"),
             "invalidation": {"timeframe": tcfg["trigger_tf"], "condition": "close_below" if dsign > 0 else "close_above",
@@ -327,6 +338,24 @@ def check_invalidation(db, s, table, off, notify):
            f"{'sotto' if below else 'sopra'} {inv['price']}. Valuta se uscire prima dello stop.")
 
 
+def check_entry(db, s, table, bars, notify):
+    """Chiude l'entrata, e avvisa una volta sola, se il prezzo e' uscito dalla fascia in cui il segnale era valido:
+    chi entrasse dopo avrebbe un rischio o un guadagno diversi da quelli del segnale. True se l'ha chiusa adesso."""
+    d = json.loads(s["data"])
+    rng = d.get("entry_range")
+    if not rng or d.get("entry_closed_at") or storage.now_iso() > s["valid_until_utc"]:
+        return False
+    bars = bars[bars.time >= pd.Timestamp(s["created_utc"])]  # con i prezzi online la prima M15 comincia prima del segnale
+    cost = bars.spread_price if s["direction"] == "BUY" and "spread_price" in bars else 0.0  # chi compra entra all'ask
+    if not len(bars) or (bars.low + cost).min() >= rng[0] and (bars.high + cost).max() <= rng[1]:
+        return False
+    d["entry_closed_at"] = storage.now_iso()
+    storage.set_data(db, d, table)
+    notify(f"{s['symbol']} {s['direction']}: entrata chiusa, il prezzo e' uscito dalla fascia {rng[0]} - {rng[1]}. "
+           "Se non sei gia' dentro non entrare piu'. Se sei dentro lascia stop loss e take profit dove sono.")
+    return True
+
+
 def open_state(db):
     """I segnali aperti come li vede chi usa Aurum: contenuto completo piu' prezzo e risultato di adesso."""
     out = []
@@ -343,7 +372,7 @@ def open_state(db):
                 log.info("Prezzo di %s non disponibile: %s", s["symbol"], e)
                 price = now_r = None
             out.append({**d, "status": s["status"], "price": price, "now_r": now_r, "updated": storage.now_iso(),
-                        "expired": storage.now_iso() > s["valid_until_utc"]})
+                        "expired": bool(d.get("entry_closed_at")) or storage.now_iso() > s["valid_until_utc"]})
     return out
 
 
@@ -361,13 +390,17 @@ def track(db, cfg, notify):
                 continue
             if "spread" in bars:
                 bars["spread_price"] = bars.spread * point
-            status, res, _ = evaluate_path(dict(s), bars, cfg["risk"]["tp_rr"])
+            # i TP del segnale, non quelli di config.yaml: possono essere cambiati dopo l'invio
+            status, res, _ = evaluate_path(dict(s), bars, json.loads(s["data"])["risk_reward"])
             if status == s["status"]:
-                if table != "ombra" and status == "active":
+                # uno solo per giro: entrambi riscrivono il contenuto del segnale
+                if table != "ombra" and status == "active" and not check_entry(db, s, table, bars, notify):
                     check_invalidation(db, s, table, off, notify)
                 continue
-            final = status in ("stopped", "tp2_hit")
+            final = status in ("stopped", "tp_hit", "tp2_hit")
             storage.set_status(db, s["id"], status, result_r=res if final else None, final=final, table=table)
             if table != "ombra":
-                label = {"tp1_hit": "TP1 raggiunto (SL a break-even)", "tp2_hit": "TP2 raggiunto", "stopped": "chiuso dallo SL"}
+                label = {"tp_hit": "take profit raggiunto, posizione chiusa", "tp2_hit": "TP2 raggiunto",
+                         "tp1_hit": f"TP1 raggiunto. Chiudi meta' posizione e sposta lo stop loss a {s['entry']}",
+                         "stopped": "chiuso dallo stop loss" if res and res < 0 else "tornato all'entrata dopo TP1"}
                 notify(("Segnale debole " if table == "deboli" else "") + f"{s['symbol']} {s['direction']}: {label[status]}" + (f" — risultato {res:+.1f}R" if final else ""))

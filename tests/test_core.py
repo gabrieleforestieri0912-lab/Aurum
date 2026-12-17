@@ -117,6 +117,9 @@ def test_evaluate_path():
     assert engine.evaluate_path(s, path([[111, 99], [105, 99.5]]), rr)[:2] == ("stopped", 1.0)  # TP1 poi BE
     assert engine.evaluate_path(s, path([[111, 99], [121, 101]]), rr)[:2] == ("tp2_hit", 3.0)
     assert engine.evaluate_path(s, path([[111, 94]]), rr)[:2] == ("stopped", -1.0)  # ambiguo: SL
+    one = {**s, "tp2": 110}  # un solo TP: tutta la posizione chiude li', senza stop a pareggio
+    assert engine.evaluate_path(one, path([[111, 99], [105, 94]]), [2])[:2] == ("tp_hit", 2.0)
+    assert engine.evaluate_path(one, path([[109, 99], [105, 94]]), [2])[:2] == ("stopped", -1.0)
     sell = {"direction": "SELL", "entry": 100, "stop_loss": 105, "tp1": 90, "tp2": 80}
     assert engine.evaluate_path(sell, path([[101, 89]]), rr)[:2] == ("tp1_hit", 1.0)
 

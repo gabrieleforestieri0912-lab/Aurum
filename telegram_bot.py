@@ -67,7 +67,8 @@ def confidence_lines(s):
     """La percentuale viene da operazioni simili nello storico, non dal punteggio ne' dall'AI."""
     c = s.get("confidence")
     if s.get("ml_probability"):
-        return [f"FIDUCIA: {s['ml_probability']:.0%} di probabilita' di chiudere in guadagno, stimata dal filtro ML"]
+        return [f"FIDUCIA: {s['ml_probability']:.0%} di probabilita' di chiudere in guadagno, stimata dal filtro ML",
+                "FILTRO IN PROVA: usa questo segnale solo su un conto demo."]
     if not isinstance(c, dict):
         return ["FIDUCIA: non stimabile, pochi segnali simili nello storico"]
     out = [f"FIDUCIA: {c['pct']}% di probabilita' di chiudere in guadagno",
@@ -85,14 +86,20 @@ def format_signal(s, why_best=None):
              f"Entrata: {fmt_price(s['entry'], d)}",
              f"Stop Loss: {fmt_price(s['stop_loss'], d)} ({fmt_price(risk, d)} di distanza)"]
     for i, (tp, rr) in enumerate(zip(s["take_profits"], s["risk_reward"]), 1):
-        lines.append(f"TP{i}: {fmt_price(tp, d)} (rischio/rendimento 1:{rr:g})")
+        name = f"TP{i}" if len(s["take_profits"]) > 1 else "Take Profit"
+        lines.append(f"{name}: {fmt_price(tp, d)} (rischio/rendimento 1:{rr:g})")
+    if len(s["take_profits"]) == 1:
+        lines.append("Scrivi subito stop loss e take profit nell'ordine: il broker chiude da solo tutta la posizione.")
+    if rng := s.get("entry_range"):
+        lines.append(f"Entra solo tra {fmt_price(rng[0], d)} e {fmt_price(rng[1], d)}: fuori da questa fascia non entrare.")
     if s.get("weak"):
         lines.insert(0, f"SEGNALE DEBOLE: punteggio {s['score']:+.0f}, sotto la soglia di {s['threshold']}. Rischio dimezzato, valuta se saltarlo.")
     if s.get("lots"):
-        lines.append(f"Lotti suggeriti: {s['lots']:g}")
+        lines.append(f"Lotti suggeriti: {s['lots']:g}" + (
+            f" ({s['account']}, rischio {s['risk_pct']:g}%). Su un altro conto questi lotti sono sbagliati." if s.get("account") else ""))
     inv = s["invalidation"]
     lines += [f"Forza del punteggio: {abs(s['score']):.0f} su 100",
-              f"Valido fino alle: {s['valid_until_utc'][11:16]} UTC",
+              f"Entrata possibile fino alle: {s['valid_until_utc'][11:16]} UTC",
               "Motivo: " + "; ".join(s["reasons"]),
               f"Invalidazione: chiusura {inv['timeframe']} {'sotto' if 'below' in inv['condition'] else 'sopra'} "
               f"{fmt_price(inv['price'], d)}"]

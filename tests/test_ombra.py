@@ -35,6 +35,8 @@ def setup(monkeypatch, macro_value):
         digits=2, point=0.01, trade_stops_level=0, trade_tick_size=0.01, trade_tick_value=1.0,
         volume_min=0.01, volume_step=0.01, volume_max=50))
     monkeypatch.setattr(mt, "equity", lambda: 10000.0)
+    monkeypatch.setattr(mt, "account", lambda: "conto demo ...123 (Prova-Server), capitale 10.000 USD")
+    monkeypatch.setattr(engine, "confidence", lambda *a: {"pct": 40, "n": 500, "pari": 35})
     monkeypatch.setattr(engine, "dxy_series", lambda off: None)
     monkeypatch.setattr(macro, "calendar_block", lambda *a: None)
     monkeypatch.setattr(macro, "upcoming_events", lambda *a: [])

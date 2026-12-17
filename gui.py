@@ -35,7 +35,7 @@ import storage
 
 PORT = 8765
 HERE = Path(__file__).parent
-STATE = {"reps": [], "aperti": [], "updated": None, "mt5": {"ok": False, "msg": "Avvio in corso..."},
+STATE = {"reps": [], "aperti": [], "conto": None, "updated": None, "mt5": {"ok": False, "msg": "Avvio in corso..."},
          "versione": aggiorna.version(), "aggiornamento": os.getenv("AURUM_AGGIORNAMENTO", "")}
 WAKE = threading.Event()
 RESTART = threading.Event()  # versione nuova scaricata: il server si chiude e aggiorna.py riapre Aurum
@@ -93,7 +93,7 @@ def worker(cfg, srv=None):
     """Ciclo di analisi in background. Se MT5 non risponde, lo dice nell'interfaccia e riprova.
     Se il ciclo finisce per un aggiornamento, chiude il server: serve() esce con aggiorna.RESTART."""
     def on_reps(reps):
-        STATE.update(reps=reps, updated=datetime.now(timezone.utc))
+        STATE.update(reps=reps, updated=datetime.now(timezone.utc), conto=mt.account())
     stop = update_check(cfg)
     while True:
         try:
@@ -152,20 +152,29 @@ def status():
             "union all select id, created_utc, symbol, direction, status, entry, stop_loss, tp1, tp2, lots, result_r, "
             "json_extract(data, '$.confidence.pct'), 1 from deboli "
             "order by created_utc desc limit 500")]
+        for s in signals:
+            s["stato"] = stato(s)
         trades = closed_trades(db)
         shadow = closed_trades(db, table="ombra")
         weak = closed_trades(db, table="deboli")
     finally:
         db.close()
-    return clean({"pausa": main.PAUSE.exists(), "mt5": STATE["mt5"], "aggiornato": STATE["updated"],
+    return clean({"pausa": main.PAUSE.exists(), "mt5": STATE["mt5"], "conto": STATE["conto"], "aggiornato": STATE["updated"],
                   "versione": STATE["versione"], "aggiornamento": STATE["aggiornamento"],
                   "avvio": notifiche.BOOT, "notifiche": notifiche.recent(),
                   "simboli": STATE["reps"], "aperti": STATE["aperti"], "segnali": signals, "chiusi": trades,
                   "confronto": confronto(trades, shadow, weak)})
 
 
-STATI = {"active": "aperto", "tp1_hit": "TP1 preso", "tp2_hit": "TP2 preso", "stopped": "stop",
+STATI = {"active": "aperto", "tp_hit": "take profit", "tp1_hit": "TP1 preso", "tp2_hit": "TP2 preso", "stopped": "stop",
          "breakeven": "pareggio", "expired": "scaduto"}
+
+
+def stato(s):
+    """Esito da mostrare. Uno stop in guadagno e' un segnale delle vecchie versioni: TP1 preso, poi ritorno all'entrata."""
+    if s["status"] == "stopped" and (s["result_r"] or 0) > 0:
+        return "TP1, poi pareggio"
+    return STATI.get(s["status"], s["status"])
 
 
 def signals_csv():
@@ -185,8 +194,8 @@ def signals_csv():
     for r in rows:
         d = json.loads(r["data"])
         w.writerow([day(r["created_utc"]), r["symbol"], "Compra" if r["direction"] == "BUY" else "Vendi", r["tipo"],
-                    n(d.get("score")), n(r["entry"]), n(r["stop_loss"]), n(r["tp1"]), n(r["tp2"]), n(r["lots"]),
-                    STATI.get(r["status"], r["status"]), day(r["closed_utc"]), n(r["result_r"]),
+                    n(d.get("score")), n(r["entry"]), n(r["stop_loss"]), n(r["tp1"]), n(r["tp2"]) if r["tp2"] != r["tp1"] else "", n(r["lots"]),
+                    stato(r), day(r["closed_utc"]), n(r["result_r"]),
                     c["pct"] if isinstance(c := d.get("confidence"), dict) else "", "; ".join(d.get("reasons", [])),
                     (d.get("ai_note") or "").lstrip("=+-@ ")])  # testo libero: Excel non deve leggerlo come formula
     return "\ufeff" + out.getvalue()  # con il BOM Excel legge bene gli accenti
@@ -213,7 +222,7 @@ def report(month):
     s = backtest.stats(df.rename(columns={"result_r": "R"}).assign(time=pd.to_datetime(df.closed_utc, format="ISO8601"))) if tr else {}
     rows = "".join(f"<tr><td>{t['closed_utc'][8:10]}/{t['closed_utc'][5:7]}</td><td>{t['symbol']}</td>"
                    f"<td>{'Compra' if t['direction'] == 'BUY' else 'Vendi'}</td>"
-                   f"<td>{html.escape(STATI.get(t['status'], t['status']))}</td><td class=n>{fmt_r(t['result_r'] or 0)}</td></tr>" for t in tr)
+                   f"<td>{html.escape(stato(t))}</td><td class=n>{fmt_r(t['result_r'] or 0)}</td></tr>" for t in tr)
     bt = []
     for p in sorted((HERE / "parametri").glob("*.json")):
         d = json.loads(p.read_text(encoding="utf-8"))

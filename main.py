@@ -61,9 +61,11 @@ def announce(text):
 
 
 def add_ai_note(db, sig, table, rep, cfg):
-    """Considerazioni dell'AI salvate dentro il segnale. False se l'AI e' spenta o non risponde."""
+    """Considerazioni dell'AI salvate dentro il segnale. False se l'AI e' spenta o non risponde.
+    Il conto (numero, server, capitale) resta sul computer: all'AI non si manda."""
     ai = cfg["ai"]
-    note = ai["enabled"] and ai_brief.safe(ai_brief.explain_signal, report_text(rep), tg.format_signal(sig), ai)
+    note = ai["enabled"] and ai_brief.safe(ai_brief.explain_signal, report_text(rep),
+                                         tg.format_signal({**sig, "account": None}), ai)
     if note:
         sig["ai_note"] = note
         storage.set_data(db, sig, table)

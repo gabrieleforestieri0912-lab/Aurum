@@ -120,17 +120,25 @@ segnale** (il migliore) su Telegram quando tutte le condizioni sono rispettate. 
    niente duplicati.
    Se il punteggio è sotto la soglia (35) ma almeno 10 e tutti gli altri filtri sono rispettati, parte
    un **segnale debole** (`weak_signals` in `config.yaml`): etichetta chiara, lotti calcolati sullo 0,5%
-   di rischio, risultati contati a parte. `min_score: null` li spegne. Sullo storico (3 anni, sola parte
-   tecnica) quelli sull'oro rendono circa zero, quelli su EURUSD perdono. Sull'argento
-   perdono anche i segnali pieni (−65 R su 694 operazioni fuori campione).
-5. Entrata, SL (oltre l'ultimo swing, tra 1 e 4 ATR), TP1 1:2 e TP2 1:4, lotti per l'1% di rischio
-   letti dai dati del simbolo MT5. Controllo obbligatorio BUY: SL < entrata < TP, SELL: TP < entrata < SL.
+   di rischio, risultati contati a parte. `min_score: null` li spegne.
+   **Niente segnale se la fiducia è sotto il pareggio**: con lo storico di dicembre 2026 (3 anni, sola parte
+   tecnica) nessun mercato ci arriva (vinte 28-35%, pareggio 35-37%). Fa eccezione l'oro, dove per i soli segnali pieni decide
+   il filtro di machine learning: fuori campione 115 operazioni, 45% vinte, +24,7 R. È **in prova, solo su conto demo**:
+   i segnali sono rarissimi (il modello di oggi, rifatto sui 3 anni di storico, ne lascia passare 3 in tutto). Abbassare
+   `min_prob` non è una soluzione: a 0,38, 0,40 e 0,45 i risultati cambiano molto e nessuno supera i criteri. Si spegne con `"attivo": false` in
+   `parametri/XAUUSD.json`. Gli altri mercati restano analisi.
+   I segnali della sola parte tecnica si contano comunque nella pagina, senza inviarli.
+5. Entrata, SL (oltre l'ultimo swing, tra 1 e 4 ATR), **un solo take profit** 1:2 su tutta la posizione, lotti per
+   l'1% di rischio letti dai dati del simbolo MT5. Stop e take profit vanno scritti subito nell'ordine: così chiude
+   il broker e il risultato di Aurum è quello di chi ha seguito il segnale. Accanto ai lotti c'è il conto su cui sono
+   calcolati (ultime 3 cifre, server, capitale): deve essere quello su cui operi. Si entra solo nella fascia di prezzo
+   indicata (0,25 R attorno all'entrata, `max_entry_drift_r`): se il prezzo ne esce, Aurum avvisa che l'entrata è chiusa. Controllo obbligatorio BUY: SL < entrata < TP, SELL: TP < entrata < SL.
    Ogni segnale porta la **fiducia**: la percentuale di operazioni simili (stesso simbolo, stessa fascia di
    punteggio) chiuse in guadagno nello storico, con quella che serve per andare in pari. Viene da
    `backtest.py` (`parametri/*.json`, sola parte tecnica), non dall'AI né dal punteggio. L'AI aggiunge una
    **nota** con il suo parere (favorevole, prudente o contrario), salvata nel segnale; non decide i segnali.
 6. Ogni minuto segue i segnali aperti sulle candele M1, aggiorna nella pagina prezzo e risultato, avvisa se lo
-   scenario non è più valido (chiusura M15 oltre l'invalidazione) e registra TP1 (metà chiusa, SL a break-even), TP2 o SL, con
+   scenario non è più valido (chiusura M15 oltre l'invalidazione) e registra take profit o SL, con
    risultato in R salvato nel database `trading.db`.
 
 Un modulo senza dati (chiave mancante) esce dalla media e il report lo dice.

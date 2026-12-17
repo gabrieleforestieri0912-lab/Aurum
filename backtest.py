@@ -200,11 +200,14 @@ def stats(tr, years=None):
 BANDS = (10, 35, 50)  # |punteggio| minimo di ogni fascia
 
 
-def confidence(tr):
+def confidence(sim):
     """Fiducia mostrata nei segnali: per fascia di punteggio, % di operazioni chiuse in guadagno (vinte) e
-    % che servirebbe per andare in pari con le vincite e le perdite medie osservate (pari)."""
+    % che servirebbe per andare in pari con le vincite e le perdite medie osservate (pari).
+    sim(soglia) = operazioni simulate da quella soglia in su. Ogni fascia parte dalla propria soglia: dal vivo un
+    segnale piu' debole non occupa il posto di uno piu' forte, e in un'unica simulazione falserebbe il conto."""
     out = []
     for lo, hi in zip(BANDS, (*BANDS[1:], 101)):
+        tr = sim(lo)
         R = tr.R[tr.score.abs().between(lo, hi, inclusive="left")] if len(tr) else tr
         if len(R) >= 50:  # con meno operazioni la percentuale e' quasi solo caso
             win, loss = R[R > 0].mean(), -R[R <= 0].mean()
@@ -353,7 +356,7 @@ def main():
     out_params = {"simbolo": sym, "creato_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                   "fonte_dati": source, "periodo": f"{m15.time.iloc[0]:%Y-%m-%d} - {m15.time.iloc[-1]:%Y-%m-%d}",
                   "fuori_campione": s, "fuori_campione_con_ml": s_ml, "criteri_superati": bool(ok), "attivo": bool(ok),
-                  "fiducia": confidence(simulate(m15, feat, {**cfg, "signal_threshold": BANDS[0]}, point, digits)),
+                  "fiducia": confidence(lambda th: simulate(m15, feat, {**cfg, "signal_threshold": th}, point, digits)),
                   **(best or {}), "ml": None}
     if best and ml_better:
         out_params["ml"] = train_model(simulate(m15, feat, with_params(cfg, best), point, digits), cfg)

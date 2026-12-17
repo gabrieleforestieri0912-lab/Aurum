@@ -249,7 +249,7 @@ const STATI = { active: "Aperto", tp1_hit: "TP1 preso, stop a pareggio" };
 
 function fiducia(s) {
   const c = s.confidence;
-  if (s.ml_probability) return `<p class="fiducia"><b>${Math.round(s.ml_probability * 100)}%</b><span>Fiducia: probabilità di chiudere in guadagno stimata dal filtro ML</span></p>`;
+  if (s.ml_probability) return `<p class="fiducia"><b>${Math.round(s.ml_probability * 100)}%</b><span>Fiducia: probabilità di chiudere in guadagno stimata dal filtro ML. Filtro in prova: usa questo segnale solo su un conto demo.</span></p>`;
   if (!c?.pct) return `<p class="fiducia"><b>–</b><span>Fiducia non stimabile: pochi segnali simili nello storico</span></p>`;
   return `<p class="fiducia ${c.pct < c.pari ? "sotto" : ""}"><b>${c.pct}%</b><span>Fiducia: probabilità di chiudere in guadagno, da ${c.n} segnali simili nello storico. Per andare in pari serve il ${c.pari}%.${c.pct < c.pari ? " Nello storico questo tipo di segnale ha perso." : ""}</span></p>`;
 }
@@ -266,7 +266,7 @@ function scheda(s) {
       <p class="adesso">${STATI[s.status] || esc(s.status)}${s.now_r == null ? "" : `, ora a ${num(s.price, d)}: <span class="${s.now_r > 0 ? "su" : "giu"}">${r(s.now_r)}</span>`}
         <span class="quiet">(aggiornato alle ${new Date(s.updated).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })})</span></p>
       ${s.invalidated_at ? `<p class="debole">Scenario non più valido dal ${ora(s.invalidated_at)}: valuta se uscire prima dello stop.</p>` : ""}
-      ${s.expired ? `<p class="debole">Entrata scaduta: se non sei già dentro, non entrare più.</p>` : ""}`
+      ${s.expired ? `<p class="debole">Entrata chiusa${s.entry_closed_at ? ": il prezzo è uscito dalla fascia di entrata" : ""}. Se non sei già dentro, non entrare più.</p>` : ""}`
     : `<p class="quiet adesso">Non inviato: in questo ciclo è partito un segnale più forte, oppure l'invio è in corso.</p>`;
   return `<div class="segnale ${s.direction}">
       ${s.weak ? `<p class="debole">Segnale debole: punteggio ${segno(s.score)}, sotto la soglia di ${s.threshold}. I lotti sono calcolati su un rischio dimezzato. Puoi saltarlo.</p>` : ""}
@@ -275,11 +275,14 @@ function scheda(s) {
       <dl class="livelli">
         <div><dt>Entrata</dt><dd>${num(s.entry, d)}</dd></div>
         <div><dt>Stop loss</dt><dd>${num(s.status === "tp1_hit" ? s.entry : s.stop_loss, d)}</dd></div>
-        <div><dt>TP1 (2 R)</dt><dd>${num(s.take_profits[0], d)}</dd></div>
-        <div><dt>TP2 (4 R)</dt><dd>${num(s.take_profits.at(-1), d)}</dd></div>
+        ${s.take_profits.map((tp, i) => `<div><dt>${s.take_profits.length > 1 ? "TP" + (i + 1) : "Take profit"} (${s.risk_reward[i]} R)</dt><dd>${num(tp, d)}</dd></div>`).join("")}
         <div><dt>Lotti</dt><dd>${s.lots ?? "–"}</dd></div>
-        <div><dt>Valido fino alle</dt><dd>${ora(s.valid_until_utc)}</dd></div>
+        ${s.entry_range ? `<div><dt>Entra solo tra</dt><dd>${num(s.entry_range[0], d)} e ${num(s.entry_range[1], d)}</dd></div>` : ""}
+        <div><dt>Entrata fino alle</dt><dd>${ora(s.valid_until_utc)}</dd></div>
       </dl>
+      ${s.take_profits.length === 1 ? `<p>Scrivi subito stop loss e take profit nell'ordine: il broker chiude da solo tutta la posizione.</p>`
+        : s.status === "active" ? `<p>A TP1 chiudi metà posizione e sposta lo stop loss a ${num(s.entry, d)}.</p>` : ""}
+      ${s.account ? `<p class="quiet">Lotti calcolati sul ${esc(s.account)}, rischio ${num(s.risk_pct, 1)}%. Su un altro conto sono sbagliati.</p>` : ""}
       ${s.ai_note ? `<p class="nota"><b>Nota dell'AI.</b> ${esc(s.ai_note.replace(/\n+/g, "\n"))}</p>`
         : aperto && !s.expired ? `<p class="nota quiet">Nota dell'AI non ancora disponibile: Aurum riprova al prossimo ciclo.</p>` : ""}
       <ul class="motivi">${s.reasons.map(m => `<li>${esc(m)}</li>`).join("")}</ul>${notizie}
@@ -310,8 +313,9 @@ function fuoco(rep, soglia) {
   $("zona-giu").setAttribute("x", 20); $("zona-giu").setAttribute("width", X(-soglia) - 20);
   $("zona-su").setAttribute("x", X(soglia)); $("zona-su").setAttribute("width", 580 - X(soglia));
   const deb = rep.soglia_debole;
-  $("soglia").textContent = deb == null ? `Un segnale è possibile solo nelle zone colorate, oltre ±${soglia}.`
-    : `Nelle zone colorate, oltre ±${soglia}, può arrivare un segnale pieno. Da ±${deb} a ±${soglia} solo un segnale debole.`;
+  $("soglia").textContent = (deb == null ? `Un segnale è possibile solo nelle zone colorate, oltre ±${soglia}.`
+    : `Nelle zone colorate, oltre ±${soglia}, può arrivare un segnale pieno. Da ±${deb} a ±${soglia} solo un segnale debole.`)
+    + " Parte solo se nello storico segnali simili non hanno perso.";
 
   const aperti = apertiDi(rep.symbol), nuovo = rep.signal || rep.weak;
   const schede = [...aperti, ...(nuovo && !aperti.length ? [nuovo] : [])];
@@ -397,11 +401,10 @@ function confronto(c) {
 }
 
 function tabelle(d) {
-  const st = { active: "aperto", tp1_hit: "TP1 preso", tp2_hit: "TP2 preso", stopped: "stop", expired: "scaduto", breakeven: "pareggio" };
   $("segnali").innerHTML = d.segnali.length ? `<table><thead><tr><th>Creato</th><th>Simbolo</th><th>Direzione</th>
-    <th class="n">Entrata</th><th class="n">Stop</th><th class="n">TP2</th><th class="n">Fiducia</th><th>Stato</th><th class="n">Risultato</th></tr></thead><tbody>
+    <th class="n">Entrata</th><th class="n">Stop</th><th class="n">Take profit</th><th class="n">Fiducia</th><th>Stato</th><th class="n">Risultato</th></tr></thead><tbody>
     ${d.segnali.map(s => `<tr><td>${ora(s.created_utc)}</td><td>${esc(s.symbol)}</td><td>${s.direction === "BUY" ? "Compra" : "Vendi"}${s.debole ? " (debole)" : ""}</td>
-      <td class="n">${s.entry}</td><td class="n">${s.stop_loss}</td><td class="n">${s.tp2}</td><td class="n">${s.fiducia == null ? "–" : s.fiducia + "%"}</td><td>${st[s.status] || esc(s.status)}</td>
+      <td class="n">${s.entry}</td><td class="n">${s.stop_loss}</td><td class="n">${s.tp2}</td><td class="n">${s.fiducia == null ? "–" : s.fiducia + "%"}</td><td>${esc(s.stato)}</td>
       <td class="n ${s.result_r > 0 ? "su" : s.result_r < 0 ? "giu" : ""}">${s.result_r == null ? "–" : r(s.result_r)}</td></tr>`).join("")}
     </tbody></table>` : `<p class="vuoto">Nessun segnale finora. Aurum ne invia uno solo quando punteggio, trigger e filtri sono tutti d'accordo.</p>`;
 }
@@ -410,7 +413,7 @@ function disegna() {
   const d = dati;
   // in alto solo lo stato in breve; il dettaglio di errori e pause arriva come notifica
   $("punto").className = "punto" + (d.pausa ? " pausa" : d.mt5.ok ? " ok" : "");
-  $("mt5").textContent = (d.mt5.ok ? d.mt5.msg : "Prezzi non disponibili, Aurum riprova da solo") + (d.pausa ? " · segnali in pausa" : "");
+  $("mt5").textContent = (d.mt5.ok ? d.mt5.msg + (d.conto ? `: ${d.conto}` : "") : "Prezzi non disponibili, Aurum riprova da solo") + (d.pausa ? " · segnali in pausa" : "");
   $("ora").textContent = d.aggiornato ? "Analisi delle " + new Date(d.aggiornato).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) : "";
   $("pausa").textContent = d.pausa ? "Riprendi i segnali" : "Metti in pausa i segnali";
   const agg = d.aggiornamento || "";

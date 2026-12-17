@@ -40,7 +40,8 @@ technical:
 
 risk:
   min_rr: 2.0 # rischio/rendimento minimo
-  tp_rr: [2.0, 4.0] # TP1 e TP2 in multipli del rischio
+  tp_rr: [2.0] # un solo take profit, in multipli del rischio: il broker chiude tutto da solo a TP o SL
+  max_entry_drift_r: 0.25 # si entra solo entro 0,25 R dal prezzo del segnale; oltre, l'entrata e' chiusa
   sl_atr_min: 1.0 # SL almeno a 1 x ATR (M15) dall'entrata
   sl_atr_max: 4.0 # e al massimo a 4 x ATR
   sl_buffer_atr: 0.2 # margine oltre lo swing

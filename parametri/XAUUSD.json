@@ -1,49 +1,97 @@
 {
   "simbolo": "XAUUSD",
-  "creato_utc": "2026-12-09T21:40:53+00:00",
-  "fonte_dati": "Twelve Data (M15, UTC)",
-  "periodo": "2023-12-10 - 2026-12-09",
+  "creato_utc": "2026-12-17T14:00:13+00:00",
+  "fonte_dati": "MetaTrader 5 (storico del broker)",
+  "periodo": "2023-10-13 - 2026-12-17",
   "fuori_campione": {
-    "operazioni": 758,
-    "win_rate_%": 35.1,
-    "profit_factor": 1.0,
-    "expectancy_R": 0.002,
-    "totale_R": 1.8,
-    "max_drawdown_R": 68.7,
-    "sharpe": 0.03
+    "operazioni": 959,
+    "win_rate_%": 34.0,
+    "profit_factor": 0.96,
+    "expectancy_R": -0.024,
+    "totale_R": -23.2,
+    "max_drawdown_R": 56.4,
+    "sharpe": -0.39
   },
   "fuori_campione_con_ml": {
-    "operazioni": 90,
-    "win_rate_%": 33.3,
-    "profit_factor": 0.94,
-    "expectancy_R": -0.035,
-    "totale_R": -3.1,
-    "max_drawdown_R": 17.0,
-    "sharpe": -0.21
+    "operazioni": 115,
+    "win_rate_%": 45.2,
+    "profit_factor": 1.41,
+    "expectancy_R": 0.215,
+    "totale_R": 24.7,
+    "max_drawdown_R": 8.2,
+    "sharpe": 1.25
   },
-  "criteri_superati": false,
-  "attivo": false,
-  "signal_threshold": 25,
-  "trigger_weight": 3.0,
-  "ml": null,
+  "criteri_superati": true,
+  "attivo": true,
   "fiducia": [
     {
       "da": 10,
-      "n": 522,
+      "n": 599,
       "vinte": 34,
-      "pari": 36
+      "pari": 35
     },
     {
       "da": 35,
-      "n": 358,
-      "vinte": 34,
-      "pari": 33
+      "n": 679,
+      "vinte": 35,
+      "pari": 36
     },
     {
       "da": 50,
-      "n": 534,
-      "vinte": 35,
-      "pari": 35
+      "n": 1053,
+      "vinte": 34,
+      "pari": 36
     }
-  ]
+  ],
+  "signal_threshold": 35,
+  "trigger_weight": 3.0,
+  "ml": {
+    "features": [
+      "forza_totale",
+      "allineamento_struttura",
+      "allineamento_trigger",
+      "allineamento_h4",
+      "inversione",
+      "volatilita_pct",
+      "sl_in_atr",
+      "ora_sin",
+      "ora_cos"
+    ],
+    "mean": [
+      0.5415901170465994,
+      0.4579593563615225,
+      0.5973439575033151,
+      0.5318602332130362,
+      0.19654714475431606,
+      0.19448363295347865,
+      2.265135838515634,
+      0.007022079560229845,
+      -0.0668405956917791
+    ],
+    "std": [
+      0.1441685220351698,
+      0.3773029561032742,
+      0.2755525365848344,
+      0.4665325467886156,
+      0.39738692057394615,
+      0.11035719959518342,
+      0.9172455853790937,
+      0.7165770527675958,
+      0.6942624522564358
+    ],
+    "w": [
+      -0.0024765820777858834,
+      0.04244404874032399,
+      -0.0409041852487621,
+      -0.000779321835931484,
+      -0.06017616716063751,
+      0.034492659381989796,
+      0.14559270370922406,
+      0.013136141426711646,
+      0.09472304266405011
+    ],
+    "b": -0.6306737356775445,
+    "n": 1506,
+    "base_win_rate": 0.34860557768924305
+  }
 }

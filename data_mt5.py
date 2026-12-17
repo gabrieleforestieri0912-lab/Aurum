@@ -153,3 +153,17 @@ def equity():
         return data_online.live_equity()
     a = mt5.account_info()
     return a.equity if a else None
+
+
+def account():
+    """Il conto su cui sono calcolati i lotti, in una riga: chi usa Aurum controlla che sia quello su cui opera.
+    Del numero di conto solo le ultime 3 cifre, che bastano per riconoscerlo. None se non si conosce."""
+    money = lambda v: f"{v:,.0f}".replace(",", ".")
+    if online():
+        v = data_online.live_equity()
+        return f"capitale di {money(v)} USD scritto in CAPITALE_CONTO" if v else None
+    a = mt5.account_info()
+    if not a:
+        return None
+    kind = "demo " if a.trade_mode == mt5.ACCOUNT_TRADE_MODE_DEMO else ""
+    return f"conto {kind}...{str(a.login)[-3:]} ({a.server}), capitale {money(a.equity)} {a.currency}"

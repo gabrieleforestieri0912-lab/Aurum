@@ -1,49 +1,97 @@
 {
   "simbolo": "GBPUSD",
-  "creato_utc": "2026-12-16T19:42:02+00:00",
+  "creato_utc": "2026-12-17T14:00:03+00:00",
   "fonte_dati": "MetaTrader 5 (storico del broker)",
-  "periodo": "2023-12-08 - 2026-12-16",
+  "periodo": "2023-12-11 - 2026-12-17",
   "fuori_campione": {
-    "operazioni": 736,
-    "win_rate_%": 29.6,
-    "profit_factor": 0.73,
-    "expectancy_R": -0.194,
-    "totale_R": -143.1,
-    "max_drawdown_R": 162.4,
-    "sharpe": -2.87
+    "operazioni": 980,
+    "win_rate_%": 30.9,
+    "profit_factor": 0.79,
+    "expectancy_R": -0.15,
+    "totale_R": -146.7,
+    "max_drawdown_R": 165.2,
+    "sharpe": -2.64
   },
   "fuori_campione_con_ml": {
-    "operazioni": 102,
-    "win_rate_%": 25.5,
-    "profit_factor": 0.52,
-    "expectancy_R": -0.359,
-    "totale_R": -36.6,
-    "max_drawdown_R": 38.7,
-    "sharpe": -2.56
+    "operazioni": 81,
+    "win_rate_%": 35.8,
+    "profit_factor": 0.85,
+    "expectancy_R": -0.096,
+    "totale_R": -7.8,
+    "max_drawdown_R": 11.7,
+    "sharpe": -0.61
   },
   "criteri_superati": false,
   "attivo": false,
-  "signal_threshold": 45,
-  "trigger_weight": 1.5,
-  "ml": null,
   "fiducia": [
     {
       "da": 10,
-      "n": 530,
-      "vinte": 32,
+      "n": 558,
+      "vinte": 34,
       "pari": 36
     },
     {
       "da": 35,
-      "n": 378,
-      "vinte": 32,
+      "n": 652,
+      "vinte": 31,
       "pari": 36
     },
     {
       "da": 50,
-      "n": 457,
-      "vinte": 30,
+      "n": 927,
+      "vinte": 32,
       "pari": 37
     }
-  ]
+  ],
+  "signal_threshold": 55,
+  "trigger_weight": 1.5,
+  "ml": {
+    "features": [
+      "forza_totale",
+      "allineamento_struttura",
+      "allineamento_trigger",
+      "allineamento_h4",
+      "inversione",
+      "volatilita_pct",
+      "sl_in_atr",
+      "ora_sin",
+      "ora_cos"
+    ],
+    "mean": [
+      0.6545274296087413,
+      0.6271635081444106,
+      0.6910126582278467,
+      0.7231535191139374,
+      0.2721518987341772,
+      0.06606914217893017,
+      2.3017146010307896,
+      -0.07165458654528524,
+      -0.13212694846536904
+    ],
+    "std": [
+      0.09026526697691714,
+      0.22043912201010066,
+      0.282363868563507,
+      0.28841691269014996,
+      0.445067683335421,
+      0.024626340360476895,
+      0.9099161622052624,
+      0.6916149347107913,
+      0.7064537294127926
+    ],
+    "w": [
+      0.10845380514551373,
+      0.04891926270805469,
+      0.029975984036789707,
+      0.006740332374201513,
+      0.12934974025575682,
+      0.0019635133444736246,
+      0.029941815105218022,
+      0.08365914656977119,
+      -0.07094202811439443
+    ],
+    "b": -0.7385040234940852,
+    "n": 790,
+    "base_win_rate": 0.32531645569620254
+  }
 }
